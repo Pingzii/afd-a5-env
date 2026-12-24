@@ -215,10 +215,14 @@ T0 PASS 后只回报结果，等待蓝区提供修改后的精确 commit 和下�
 ## 10. 已推送的 host 侧代码分支（不属于 T0）
 
 蓝区已把 **host 侧**最小契约和测试推到 `Pingzii/afd-plugin` 的
-`feat/glm54-mega-poc` 分支，commit `5757e00f87b92c5aefc4b6dbf44109b43d0f44f5`：
+`feat/glm54-mega-poc` 分支；初始 host 提交为
+`5757e00f87b92c5aefc4b6dbf44109b43d0f44f5`，当前分支头为
+`16a252bfabe90d5910f1e7b70673dd71aa81b5d5`：
 
 - 只包含 17/22 项配置共享解析、tiling 字段和容量推导、Python `pair_configuration`/
   `mega_ffn_pair` 测试包装，以及 host 测试；
+- 当前分支头增加执行拦截：契约仍解析 22 项，但 binding 和 host tiling 会明确拒绝所有显式
+  plan（包括 22 项单来源）；因此旧 kernel 不会收到显式计划；
 - **不包含**设备侧双来源协议、`ProcessWave`、combine/token dispatch、kernel、测试 driver；
 - 因此这个分支**不是 T0 基线**，也不能用来跑显式 22 项双来源设备测试。T0 必须继续使用未修改的
   `7825a29ce9411d223507da33194accb8df6a6057`；设备侧实现完成后再由蓝区另发精确 commit 和说明。
