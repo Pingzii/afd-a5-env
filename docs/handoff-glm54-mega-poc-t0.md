@@ -226,3 +226,5 @@ T0 PASS 后只回报结果，等待蓝区提供修改后的精确 commit 和下�
 - **不包含**设备侧双来源协议、`ProcessWave`、combine/token dispatch、kernel、测试 driver；
 - 因此这个分支**不是 T0 基线**，也不能用来跑显式 22 项双来源设备测试。T0 必须继续使用未修改的
   `7825a29ce9411d223507da33194accb8df6a6057`；设备侧实现完成后再由蓝区另发精确 commit 和说明。
+- 绿区 C++ 契约测试使用当前分支头 `16a252bfabe90d5910f1e7b70673dd71aa81b5d5`（包含 22 项
+  解析保留和 `CheckExecution` 拒绝断言）；`5757e00` 是初始 host 提交。
