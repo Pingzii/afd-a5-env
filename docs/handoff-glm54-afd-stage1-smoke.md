@@ -4,7 +4,7 @@
 > `glm54-stage1-smoke-handoff`。
 >
 > 被测源码：`Pingzii/afd-plugin` 分支 `feat/glm54-stage1` @
-> `9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80`（基础 AFD 起点 `4e3f76b9`）。
+> `9b5af7f04e784f90176ccfaa78f3551b24ac2cf8`（基础 AFD 起点 `4e3f76b9`）。
 > 目标软件栈：vLLM `1d22502093e57b0b8edbe2a4ee9d5c5ad42c80c2`（v0.35）、
 > vLLM-Ascend GLM 目标 `1670d2dcc22c4413a3aae93636fd9b42e9daf202`。
 > 本轮只做目标栈的**导入、配置 hook、模型注册别名和准入 helper** smoke；
@@ -48,7 +48,7 @@
 
 - 蓝区工作区：`D:\Application\vllm_projects\AFD-dpsv4`；AFD stage-1 工作树在
   `.local/afd-plugin-stage1`，分支 `feat/glm54-stage1`，HEAD
-  `9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80`，工作树干净。
+  `9b5af7f04e784f90176ccfaa78f3551b24ac2cf8`，工作树干净。
 - 目标栈端点：需绿区现场确认；`env/machines.json` 目前只记录旧 `glm54-t0` 0.34
   容器，**不要误用旧 T0 容器或旧 AFD snapshot**。
 - 绿区现场必须记录（尚未知）：hostname、容器名/镜像、NPU 数量与型号、CANN、
@@ -72,7 +72,7 @@
 | `tools/pre_commit/check_docs.py` | PASS | 蓝区本地输出 |
 | `tests/unit/package/test_docs_contracts.py` | 10 passed | 蓝区本地输出 |
 | `python -m py_compile tools/glm54_import_smoke.py` | PASS | 蓝区本地执行 |
-| AFD source | `9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80` | `Pingzii/afd-plugin:feat/glm54-stage1` |
+| AFD source | `9b5af7f04e784f90176ccfaa78f3551b24ac2cf8` | `Pingzii/afd-plugin:feat/glm54-stage1` |
 | 目标栈/checkpoint/NPU smoke | 未执行 | 本轮交给绿区 |
 
 以上均为蓝区 host / 静态检查；不是 NPU 实测。
@@ -116,13 +116,13 @@
 ```bash
 git clone --no-checkout https://github.com/Pingzii/afd-plugin.git afd-plugin-stage1
 cd afd-plugin-stage1
-git checkout --detach 9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80
+git checkout --detach 9b5af7f04e784f90176ccfaa78f3551b24ac2cf8
 git rev-parse HEAD
 git status --short
 ```
 
 通过标准：`HEAD` 必须等于
-`9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80`；工作树无源码改动。不要切换旧 T0
+`9b5af7f04e784f90176ccfaa78f3551b24ac2cf8`；工作树无源码改动。不要切换旧 T0
 checkout，也不要 checkout `glm54-mega-poc` 或旧 `7825a29`。
 
 ### 6.3 执行导入/注册 smoke
@@ -161,7 +161,7 @@ checkout 下。`ModelRegistry.load_model_cls()` 只导入类，不构造模型�
 ### 6.5 回报行（用户带回蓝区）
 
 ```text
-RESULT: task=glm54-stage1-import-smoke source_sha=9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80 stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
+RESULT: task=glm54-stage1-import-smoke source_sha=9b5af7f04e784f90176ccfaa78f3551b24ac2cf8 stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
 ENV: host=<name> container=<name> image=<id> npu=<count> soc=<soc> vllm=<sha/ver> vllm_ascend=<sha> afd_plugin=<sha> torch=<ver> torch_npu=<ver> cann=<ver>
 EVIDENCE: <run_dir>/environment.log <run_dir>/glm54_import_smoke.log
 ```
@@ -186,7 +186,7 @@ EVIDENCE: <run_dir>/environment.log <run_dir>/glm54_import_smoke.log
 ## 8. 文件与权限
 
 - 被测源码：`Pingzii/afd-plugin:feat/glm54-stage1` @
-  `9e0ac5b0f0a1e0b46c1fdc611daccfd002f5aa80`；
+  `9b5af7f04e784f90176ccfaa78f3551b24ac2cf8`；
   smoke 工具：`tools/glm54_import_smoke.py`。
 - 蓝区工作文档：`status/current.md`、本交接文档。
 - 目标参考源码（蓝区只读 worktree，不是运行环境）：
