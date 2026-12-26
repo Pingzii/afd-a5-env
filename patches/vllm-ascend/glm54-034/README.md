@@ -15,7 +15,7 @@ native eager numerics.
 - Initial GLM support commit: `471d573efc3b50fc2a868b8c4eb55ab7bcf6b922`
   (parent `9915d8acf49d7e9ca995391203f7a8b4c456269d`)
 - Patch source branch: local `glm54-034-port` @
-  `d09b1cd947291727ac05665d340dbcb84409cccf`
+  `1129f2db8c43413827179cf8ba3de91118caaf5c`
 - AFD source: `Pingzii/afd-plugin:feat/glm54-stage1` @
   `5a289c2db5369151417c9a61cf5772a381aa47b9`
 

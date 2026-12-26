@@ -1404,7 +1404,7 @@ index 357c34b66..c62603811 100644
          self.decode_threshold = 1
          self.speculative_config = vllm_config.speculative_config
 diff --git a/vllm_ascend/attention/sfa_v1.py b/vllm_ascend/attention/sfa_v1.py
-index caffe42c9..9b9d1df08 100644
+index caffe42c9..3eb7385e4 100644
 --- a/vllm_ascend/attention/sfa_v1.py
 +++ b/vllm_ascend/attention/sfa_v1.py
 @@ -1,4 +1,5 @@
@@ -1434,20 +1434,22 @@ index caffe42c9..9b9d1df08 100644
          self.nope_states: dict[int | None, SparseMLAMetadataState] = {}
  
          self.use_pcp = vllm_config.parallel_config.prefill_context_parallel_size > 1
-@@ -818,6 +822,12 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -818,6 +822,14 @@ class AscendSFAImpl(MLAAttentionImpl):
      supports_pcp: ClassVar[bool] = True
      o_proj_full_pools: ClassVar[dict[Any, torch.Tensor]] = {}
      o_proj_weight_switch_pool_key = "sfa_pcp_o_proj"
 +    force_native_preprocess: bool = False
 +    position_rope: tuple[torch.Tensor, torch.Tensor] | None = None
 +    on_topk_selected: Callable[[torch.Tensor], None] | None = None
++    has_kv_reuse_cache: bool = False
++    kv_reuse_prolog_weight_uk: torch.Tensor | None = None
 +    kv_reuse_forward: (
 +        Callable[[torch.Tensor, tuple[torch.Tensor, ...], AscendSFAMetadata, torch.Tensor], torch.Tensor] | None
 +    ) = None
  
      def __init__(
          self,
-@@ -892,6 +902,7 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -892,6 +904,7 @@ class AscendSFAImpl(MLAAttentionImpl):
          self.layer_name = kwargs.get("layer_name")
          hf_config = self.vllm_config.model_config.hf_config
          hf_text_config = getattr(self.vllm_config.model_config, "hf_text_config", None)
@@ -1455,7 +1457,7 @@ index caffe42c9..9b9d1df08 100644
          self.is_kimi_k31 = hf_config.model_type == "kimi_k31" or getattr(type(hf_config), "is_kimi_k31", False)
          self.use_rope = not (self.is_kimi_k31 and getattr(hf_text_config, "mla_use_nope", False))
          config_candidates = (hf_config, hf_text_config)
-@@ -1091,6 +1102,8 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -1091,6 +1104,8 @@ class AscendSFAImpl(MLAAttentionImpl):
  
      def _fused_preprocess_type(self) -> PreprocessType | None:
          """Return the enabled fused preprocess type, or None if it cannot run."""
@@ -1464,7 +1466,7 @@ index caffe42c9..9b9d1df08 100644
          quant_method = self._get_layer_quant_method(self.fused_qkv_a_proj)
          qt = type(quant_method) if quant_method is not None else None
  
-@@ -1761,7 +1774,16 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -1761,7 +1776,78 @@ class AscendSFAImpl(MLAAttentionImpl):
  
      def _prepare_indexer_metadata(self, indexer_metadata, attn_metadata) -> None:
          """Allow an attention backend to supply indexer selection metadata."""
@@ -1479,10 +1481,72 @@ index caffe42c9..9b9d1df08 100644
 +            (self.q_lora_rank, self.kv_lora_rank + self.qk_rope_head_dim), dim=-1
 +        )
 +        return self.q_a_layernorm(q_c), kv
++
++    def preprocess_kv_reuse(
++        self,
++        hidden_states: torch.Tensor,
++        cos: torch.Tensor,
++        sin: torch.Tensor,
++        *,
++        target_cache: tuple[torch.Tensor, ...],
++        slot_mapping: torch.Tensor,
++        attn_metadata: M,
++    ) -> tuple[torch.Tensor, torch.Tensor]:
++        """Prepare the query and write KV for a pass that reuses saved Top-K."""
++        if self.kv_reuse_prolog_weight_uk is not None:
++            gather_kv = self.pcp_enabled and needs_pcp_kv_gather(attn_metadata, self.is_pcp_decode_sharded)
++            fused_slots = attn_metadata.pcp_prolog_local_slots if gather_kv else slot_mapping
++            assert fused_slots is not None
++            _, q_latent, q_rope, _ = self._sfa_preprocess_prolog_v3(
++                hidden_states,
++                target_cache,
++                cos,
++                sin,
++                fused_slots,
++                attn_metadata=attn_metadata,
++                weight_uk=self.kv_reuse_prolog_weight_uk,
++                use_indexer=False,
++            )
++            if gather_kv:
++                self._sync_pcp_kv_cache(target_cache, attn_metadata)
++            return q_latent, q_rope
++
++        q_c, kv = self._project_native_qkv(hidden_states)
++        kv_outputs = self.exec_kv(kv, cos, sin, target_cache, slot_mapping, attn_metadata)
++        return self._finish_native_qkv(
++            q_c, kv_outputs, cos, sin, target_cache, slot_mapping, attn_metadata, notify_hooks=False
++        )
++
++    def _finish_native_qkv(
++        self,
++        q_c: torch.Tensor,
++        kv_outputs: tuple | Callable[[], tuple],
++        cos: torch.Tensor | None,
++        sin: torch.Tensor | None,
++        kv_cache: tuple[torch.Tensor, ...],
++        slot_mapping: torch.Tensor,
++        attn_metadata: M,
++        *,
++        notify_hooks: bool = True,
++    ) -> tuple[torch.Tensor, torch.Tensor]:
++        q_latent, q_rope = self._q_proj_and_k_up_proj(q_c)
++        if callable(kv_outputs):
++            kv_outputs = kv_outputs()
++        if self.qk_rope_head_dim:
++            q_rope = self.rope_single(q_rope, cos, sin)
++        if notify_hooks:
++            self._on_query_ready(q_latent, q_rope, attn_metadata)
++        if self.uses_packed_sfa_main_cache:
++            k_rope, k_latent = kv_outputs[:2]
++            scale = kv_outputs[2] if len(kv_outputs) == 3 else None
++            self._store_packed_kv_cache(k_rope, k_latent, scale, kv_cache, slot_mapping, attn_metadata)
++        if notify_hooks:
++            self._on_kv_cache_written(kv_cache, attn_metadata)
++        return q_latent, q_rope
  
      def _get_indexcache_topk_indices(self, num_tokens: int) -> torch.Tensor:
          if self.topk_indices_buffer is None:
-@@ -2094,6 +2116,14 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -2094,6 +2180,14 @@ class AscendSFAImpl(MLAAttentionImpl):
          output: torch.Tensor | None = None,
      ) -> torch.Tensor:
          assert output is not None, "Output tensor must be provided."
@@ -1497,7 +1561,7 @@ index caffe42c9..9b9d1df08 100644
          if self._parallel_o_proj is None:
              return self._forward_impl(layer_name, hidden_states, kv_cache, attn_metadata, output)
          # A short prefill shard can look like decode locally. Preserve the
-@@ -2229,14 +2259,7 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -2229,14 +2323,7 @@ class AscendSFAImpl(MLAAttentionImpl):
              self._on_kv_cache_written(kv_cache, attn_metadata)
          # native
          else:
@@ -1513,7 +1577,7 @@ index caffe42c9..9b9d1df08 100644
  
              # The prepared hidden states feed the indexer's k path (same stage
              # as the weights path input).
-@@ -2317,6 +2340,8 @@ class AscendSFAImpl(MLAAttentionImpl):
+@@ -2317,6 +2404,8 @@ class AscendSFAImpl(MLAAttentionImpl):
          # inside the indexer's forward would leave their gate closed.
          with attention_transfer_window():
              if has_local_query:
