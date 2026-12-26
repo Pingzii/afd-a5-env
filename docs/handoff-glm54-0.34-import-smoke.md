@@ -2,7 +2,7 @@
 
 > 被测源码：
 > - AFD：`Pingzii/afd-plugin` 分支 `feat/glm54-stage1` @
->   `5a289c2db5369151417c9a61cf5772a381aa47b9`
+>   `e4ddd0273e9a0d6a41d6b625b9dafa754e46c94d`
 > - vLLM-Ascend 基线：`7dcdb690caf879a17ab07382880d5773f5202e20`
 > - 回移 patch：本私仓 `patches/vllm-ascend/glm54-034/0001-glm54-034-import.patch`；
 >   由本地分支 `glm54-034-port` @
@@ -103,7 +103,7 @@ git fetch origin
 git checkout feat/glm54-stage1
 git pull --ff-only origin feat/glm54-stage1
 git rev-parse HEAD
-# 必须为 5a289c2db5369151417c9a61cf5772a381aa47b9
+# 必须为 e4ddd0273e9a0d6a41d6b625b9dafa754e46c94d
 
 set -o pipefail
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
@@ -139,7 +139,7 @@ git status --short
 ## 5. 回报行
 
 ```text
-RESULT: task=glm54-034-import-smoke afd_sha=5a289c2db5369151417c9a61cf5772a381aa47b9 ascend_sha=84b503d16e4d8fc10961a40f50ba0c5311dd4c7b stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
+RESULT: task=glm54-034-import-smoke afd_sha=e4ddd0273e9a0d6a41d6b625b9dafa754e46c94d ascend_sha=84b503d16e4d8fc10961a40f50ba0c5311dd4c7b stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
 ENV: host=<name> container=<name> vllm=<ver/sha> vllm_ascend=<sha> afd_plugin=<sha> torch=<ver> torch_npu=<ver> cann=<ver>
 EVIDENCE: <run_dir>/glm54_import_smoke.log
 ```
