@@ -222,5 +222,7 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
 
 **下一步不是直接启动模型**：先由用户确认资源方案（8 卡是否能在共享机上完整释放/扩容，
 或是否有更大内存节点/其他 checkpoint 方案），并由绿区只读确认 `config.json` 中
-`ignored_layers` 是否存在及量化配置解析结果；蓝区再把 `11193dc3b` 的 quant 修复生成
-新 patch，另写 native eager 运行交接。
+`ignored_layers` 是否存在及量化配置解析结果；蓝区已生成临时 native patch（未发布，
+`git apply --check` 对干净 7dcdb690 通过），资源方案确认后再发布新 patch 并另写
+native eager 运行交接。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint
+目录，已删除并按 289/289 顶层 manifest 核对一致；后续采集脚本只能写独立 `<run_dir>`。
