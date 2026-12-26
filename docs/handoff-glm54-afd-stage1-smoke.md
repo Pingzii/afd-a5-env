@@ -1,5 +1,9 @@
-# 蓝绿交接：GLM-5.4 AFD stage-1 目标栈导入/注册 smoke
+# 蓝绿交接：GLM-5.4 AFD stage-1 目标栈导入/注册 smoke（历史 0.35 路线）
 
+> **历史文档：** 当前主线已改为 AFD 社区 0.34 栈的 GLM 原生回移；本交接只保留
+> 旧 0.35 目标栈的历史归属，不能用于当前 0.34 执行。新交接见
+> `docs/handoff-glm54-0.34-import-smoke.md`。
+>
 > 本交接所在私仓分支：`Pingzii/afd-a5-env` 分支
 > `glm54-stage1-smoke-handoff`。
 >
