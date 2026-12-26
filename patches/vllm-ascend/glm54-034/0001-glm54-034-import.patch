@@ -1,6 +1,6 @@
 ﻿diff --git a/tests/ut/models/test_glm54_cache_config.py b/tests/ut/models/test_glm54_cache_config.py
 new file mode 100644
-index 000000000..b551c782a
+index 000000000..e1298ff24
 --- /dev/null
 +++ b/tests/ut/models/test_glm54_cache_config.py
 @@ -0,0 +1,291 @@
@@ -94,7 +94,7 @@ index 000000000..b551c782a
 +    assert [len(group.layer_names) for group in groups] == [99, 28]
 +    assert {spec.page_size_bytes for spec in specs.values()} == {144 * 1024, 32 * 1024}
 +    assert glm54_pool_bytes(groups) == (78 * 144 + 21 * 32) * 1024
-+    plan = glm54_cache_config(config, groups, glm54_pool_bytes(groups) * 8)
++    plan = glm54_cache_config(config, groups, 8)
 +    assert len(plan.kv_cache_tensors) == 99
 +    assert sum(len(tensor.layers) == 2 for tensor in plan.kv_cache_tensors) == 28
 +
@@ -111,7 +111,7 @@ index 000000000..b551c782a
 +    assert set(groups[0].layer_names) == {name for name in specs if not name.endswith(".loop_kv")}
 +    assert set(groups[1].layer_names) == {name for name in specs if name.endswith(".loop_kv")}
 +    cost = glm54_pool_bytes(groups)
-+    plan = glm54_cache_config(config, groups, cost * 7 + cost // 2)
++    plan = glm54_cache_config(config, groups, 7)
 +    assert plan.num_blocks == 7
 +    assert sum(tensor.size for tensor in plan.kv_cache_tensors) == 7 * cost
 +    owners = {name: slot for slot, tensor in enumerate(plan.kv_cache_tensors) for name in tensor.layers}
@@ -135,7 +135,7 @@ index 000000000..b551c782a
 +    specs = make_specs()
 +    config = make_config(specs)
 +    groups = glm54_cache_groups(config, specs)
-+    plan = glm54_cache_config(config, groups, glm54_pool_bytes(groups) * 8)
++    plan = glm54_cache_config(config, groups, 8)
 +    sizes = []
 +
 +    def allocate(size):
@@ -199,7 +199,7 @@ index 000000000..b551c782a
 +    config.model_config.hf_text_config = config.model_config.hf_config
 +    config.kv_transfer_config = None
 +    groups = glm54_cache_groups(config, specs)
-+    plan = glm54_cache_config(config, groups, glm54_pool_bytes(groups) * 8)
++    plan = glm54_cache_config(config, groups, 8)
 +    raw = allocate_glm54_cache(config, plan, lambda size: torch.zeros(size, dtype=torch.int8))
 +    group = groups[-1]
 +    spec = group.kv_cache_spec.first_spec
@@ -235,7 +235,7 @@ index 000000000..b551c782a
 +    config.kv_transfer_config = None
 +    groups = glm54_cache_groups(config, specs)
 +    assert {spec.page_size_bytes for spec in specs.values()} == {128 * 656, 128 * 132}
-+    plan = glm54_cache_config(config, groups, glm54_pool_bytes(groups) * 4)
++    plan = glm54_cache_config(config, groups, 4)
 +    raw = allocate_glm54_cache(config, plan, lambda size: torch.zeros(size, dtype=torch.int8))
 +    main, window = "model.layers.2.attn", "model.layers.2.loop_kv"
 +    assert raw[main] is raw[window]
@@ -286,7 +286,7 @@ index 000000000..b551c782a
 +    monkeypatch.setattr("vllm_ascend.worker.worker.get_kv_cache_groups", lambda *args: groups)
 +    budget = 128 * 1024 * 1024
 +    assert worker._scale_kv_cache_memory_for_multi_group(budget) == budget
-+    assert glm54_cache_config(config, groups, budget).num_blocks == 136
++    assert glm54_cache_config(config, groups, budget // glm54_pool_bytes(groups)).num_blocks == 136
 +
 +
 +def test_disabled_hybrid_management_is_rejected():
@@ -297,10 +297,10 @@ index 000000000..b551c782a
 +        glm54_cache_groups(config, specs)
 diff --git a/tests/ut/models/test_glm54_config.py b/tests/ut/models/test_glm54_config.py
 new file mode 100644
-index 000000000..bb7fd86f7
+index 000000000..0719ca879
 --- /dev/null
 +++ b/tests/ut/models/test_glm54_config.py
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,163 @@
 +# SPDX-License-Identifier: Apache-2.0
 +
 +from contextlib import nullcontext
@@ -355,14 +355,24 @@ index 000000000..bb7fd86f7
 +    config = Glm54Config(
 +        text_config=deepcopy(values), vision_config={"depth": 24, "hidden_size": 1024}, quantization_config=quant
 +    )
-+    model_config = SimpleNamespace(hf_config=config, hf_text_config=config.text_config)
++    model_config = SimpleNamespace(
++        hf_config=config,
++        hf_text_config=config.text_config,
++        get_model_arch_config=Mock(),
++    )
 +    Glm54ModelConfig.verify_and_update_model_config(model_config)
 +    assert config.get_text_config() is config.text_config
-+    assert all(getattr(config.text_config, key) == value for key, value in values.items())
++    assert all(
++        getattr(config.text_config, key) == value
++        for key, value in values.items()
++        if key != "num_hidden_layers"
++    )
++    assert config.text_config.num_hidden_layers == 106
++    assert config.text_config.loop_physical_num_hidden_layers == 78
 +    assert config.text_config.index_topk_pattern.count("F") == 21
 +    assert config.vision_config.depth == 24
 +    assert config.quantization_config["modules_to_not_convert"] == [
-+        "language_model.model.layers.54.self_attn.q_b_proj",
++        "language_model.model.layers.82.self_attn.q_b_proj",
 +        "model.visual.blocks.0.attn.qkv",
 +    ]
 +    assert quant == original_quant
@@ -456,10 +466,10 @@ index 000000000..bb7fd86f7
 +    assert patch_glm54_config.MODELS_CONFIG_MAP["GlmLoopForConditionalGeneration"] is Glm54ModelConfig
 diff --git a/tests/ut/models/test_glm54_loop.py b/tests/ut/models/test_glm54_loop.py
 new file mode 100644
-index 000000000..ef6aa0828
+index 000000000..80e77b5a0
 --- /dev/null
 +++ b/tests/ut/models/test_glm54_loop.py
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,258 @@
 +# SPDX-License-Identifier: Apache-2.0
 +
 +from types import SimpleNamespace
@@ -467,7 +477,8 @@ index 000000000..ef6aa0828
 +import pytest
 +import torch
 +
-+from vllm_ascend.models.glm54.loop import DampGate, LoopConfig, interleaved_rope, mrope_axis_map, two_bank_mla
++from vllm_ascend.models.glm54.config import LoopConfig
++from vllm_ascend.models.glm54.loop import DampGate, interleaved_rope, mrope_axis_map, two_bank_mla
 +from vllm_ascend.ops.tilelang.two_bank_mla import two_bank_mla_tilelang
 +
 +
@@ -719,10 +730,10 @@ index 000000000..ef6aa0828
 +    assert output.dtype == inputs[0].dtype
 diff --git a/tests/ut/models/test_glm54_model.py b/tests/ut/models/test_glm54_model.py
 new file mode 100644
-index 000000000..9883fb53c
+index 000000000..e4e54d356
 --- /dev/null
 +++ b/tests/ut/models/test_glm54_model.py
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,240 @@
 +# SPDX-License-Identifier: Apache-2.0
 +
 +from types import SimpleNamespace
@@ -735,9 +746,9 @@ index 000000000..9883fb53c
 +from vllm_ascend.attention.sfa_v1 import AscendSFAImpl
 +from vllm_ascend.core.kv_cache_interface import AscendMLAAttentionSpec
 +from vllm_ascend.models.glm54.cache_config import Glm54WindowCacheSpec
-+from vllm_ascend.models.glm54.config import validate_glm54_config
-+from vllm_ascend.models.glm54.kv_cache import LoopKVCache
-+from vllm_ascend.models.glm54.loop import DampGate, LoopConfig
++from vllm_ascend.models.glm54.config import LoopConfig, validate_glm54_config
++from vllm_ascend.models.glm54.layout import Glm54Layout
++from vllm_ascend.models.glm54.loop import DampGate, LoopKVCache
 +from vllm_ascend.models.glm54.model import Glm54DummyModel, expand_loop_moe_calls
 +
 +
@@ -765,6 +776,7 @@ index 000000000..9883fb53c
 +            decode_context_parallel_size=1,
 +            enable_expert_parallel=False,
 +            use_sequence_parallel_moe=False,
++            use_ubatching=False,
 +        ),
 +        cache_config=SimpleNamespace(cache_dtype="auto", enable_prefix_caching=False),
 +        compilation_config=SimpleNamespace(cudagraph_mode=CUDAGraphMode.NONE),
@@ -774,7 +786,7 @@ index 000000000..9883fb53c
 +    )
 +
 +
-+@pytest.mark.parametrize("field", ["enforce_eager", "pp", "tp_heads", "quant", "mtp", "pd", "dtype"])
++@pytest.mark.parametrize("field", ["enforce_eager", "pp", "tp_heads", "quant", "mtp", "pd", "dtype", "ubatching"])
 +def test_unsupported_execution_is_rejected(field):
 +    value = config()
 +    if field == "enforce_eager":
@@ -789,6 +801,8 @@ index 000000000..9883fb53c
 +        value.speculative_config = object()
 +    elif field == "pd":
 +        value.kv_transfer_config = object()
++    elif field == "ubatching":
++        value.parallel_config.use_ubatching = True
 +    else:
 +        value.model_config.dtype = torch.float16
 +    with pytest.raises(ValueError):
@@ -838,6 +852,7 @@ index 000000000..9883fb53c
 +            self.weight = nn.Parameter(torch.ones(4))
 +            self.impl = SimpleNamespace()
 +            self.qk_rope_head_dim = 64
++            self.layer_name = "model.layers.2.attn"
 +
 +        def get_kv_cache_spec(self, config):
 +            return AscendMLAAttentionSpec(block_size=128, num_kv_heads=1, head_size=576, dtype=torch.bfloat16)
@@ -858,13 +873,14 @@ index 000000000..9883fb53c
 +    assert cache.qk_rope_head_dim == 64
 +    assert value.compilation_config.static_forward_context[cache.layer_name] is cache
 +    work_buffer = torch.tensor([[1, 7]])
-+    cache.save_topk(work_buffer)
-+    work_buffer.zero_()
-+    torch.testing.assert_close(cache.saved_indices, torch.tensor([[1, 7]]))
++    source.impl.topk_indices_buffer = work_buffer
++    assert cache.impl.topk_indices_buffer is work_buffer
++    assert spec.source_layer_index == 2
 +
 +
 +def test_existing_sfa_routes_reuse_with_model_rope_without_overwriting_metadata():
 +    impl = AscendSFAImpl.__new__(AscendSFAImpl)
++    impl._parallel_o_proj = None
 +    cos, sin = torch.arange(4), torch.arange(4) + 10
 +    impl.position_rope = (cos, sin)
 +    metadata = SimpleNamespace(num_input_tokens=2, cos=None, sin=None)
@@ -872,13 +888,13 @@ index 000000000..9883fb53c
 +    cache = (torch.empty(4),)
 +    output = torch.empty_like(hidden)
 +
-+    def attend(actual_hidden, actual_cache, actual_metadata, result):
++    def attend(layer_name, actual_hidden, actual_cache, actual_metadata, result):
 +        assert actual_hidden is hidden and actual_cache is cache
 +        torch.testing.assert_close(actual_metadata.cos, cos[:2])
 +        torch.testing.assert_close(actual_metadata.sin, sin[:2])
 +        return result.copy_(actual_hidden)
 +
-+    impl.kv_reuse_forward = attend
++    impl._forward_impl = attend
 +    assert impl.forward("layer", hidden, cache, metadata, output) is output
 +    torch.testing.assert_close(output, hidden)
 +    assert metadata.cos is None and metadata.sin is None
@@ -889,25 +905,24 @@ index 000000000..9883fb53c
 +    model = Glm54DummyModel.__new__(Glm54DummyModel)
 +    nn.Module.__init__(model)
 +    model.loop_config = LoopConfig(2, 4, 128)
-+    model.end_layer = 6
-+    model.loop_caches = [
-+        SimpleNamespace(impl=SimpleNamespace(kv_reuse_forward=None), attend=object(), saved_indices=object())
-+        for _ in range(2)
-+    ]
-+    model.attention_impls = [SimpleNamespace(position_rope=None) for _ in range(6)]
++    model.loop_layout = Glm54Layout(2, 2, 2, 6)
++    model.end_layer = 8
++    model.attention_impls = [SimpleNamespace(position_rope=None) for _ in range(8)]
 +    model.rope_axes = torch.tensor([0, 1])
 +    model.rope_frequency = torch.tensor([1.0, 0.01])
 +    calls = []
 +
 +    class Layer(nn.Module):
-+        def __init__(self, index):
++        def __init__(self, index, slot):
 +            super().__init__()
 +            self.index = index
++            self.slot = slot
++            self.use_sequence_parallel_moe = False
 +
 +        def forward(self, positions, hidden, residual, scaling):
-+            assert model.attention_impls[self.index].position_rope is not None
++            assert model.attention_impls[self.slot].position_rope is not None
 +            calls.append((self.index, id(self)))
-+            if fail_second_pass and self.index == 3 and model.loop_caches[0].impl.kv_reuse_forward is not None:
++            if fail_second_pass and self.slot == 5:
 +                raise RuntimeError("interrupted loop")
 +            inputs = hidden if residual is None else hidden + residual
 +            return torch.full_like(inputs, self.index + 1), inputs
@@ -916,7 +931,7 @@ index 000000000..9883fb53c
 +        def forward(self, hidden, residual=None):
 +            return hidden if residual is None else (hidden + residual, residual)
 +
-+    model.layers = nn.ModuleList(Layer(index) for index in range(6))
++    model.layers = nn.ModuleList(Layer(index, slot) for slot, index in enumerate([0, 1, 2, 3, 2, 3, 4, 5]))
 +    model.damp_gates = nn.ModuleList(DampGate(4) for _ in range(2))
 +    for gate in model.damp_gates:
 +        with torch.no_grad():
@@ -930,11 +945,8 @@ index 000000000..9883fb53c
 +    else:
 +        output = model.forward(None, torch.arange(3), inputs_embeds=inputs)
 +        assert [index for index, _ in calls] == [0, 1, 2, 3, 2, 3, 4, 5]
-+        assert calls[2] == calls[4] and calls[3] == calls[5]
++        assert calls[2] != calls[4] and calls[3] != calls[5]
 +        torch.testing.assert_close(output, inputs + 21)
-+    for cache in model.loop_caches:
-+        assert cache.impl.kv_reuse_forward is None
-+        assert cache.saved_indices is None
 +    assert all(impl.position_rope is None for impl in model.attention_impls)
 +
 +
@@ -942,14 +954,16 @@ index 000000000..9883fb53c
 +    model = Glm54DummyModel.__new__(Glm54DummyModel)
 +    nn.Module.__init__(model)
 +    model.loop_config = LoopConfig(0, 1, 128)
-+    model.end_layer = 1
-+    model.loop_caches = []
++    model.loop_layout = Glm54Layout(0, 1, 2, 1)
++    model.end_layer = 2
 +
 +    class Layer(nn.Module):
++        use_sequence_parallel_moe = False
++
 +        def forward(self, positions, hidden, residual, scaling):
 +            return hidden.add_(2), None
 +
-+    model.layers = nn.ModuleList([Layer()])
++    model.layers = nn.ModuleList([Layer(), Layer()])
 +    model.damp_gates = nn.ModuleList(DampGate(4) for _ in range(2))
 +    for gate in model.damp_gates:
 +        nn.init.zeros_(gate.proj.weight)
@@ -2059,7 +2073,7 @@ index 000000000..98c111443
 +    return result
 diff --git a/vllm_ascend/models/glm54/config.py b/vllm_ascend/models/glm54/config.py
 new file mode 100644
-index 000000000..cd458b4ab
+index 000000000..a0b895e8b
 --- /dev/null
 +++ b/vllm_ascend/models/glm54/config.py
 @@ -0,0 +1,213 @@
@@ -2271,8 +2285,8 @@ index 000000000..cd458b4ab
 +            raise ValueError("GLM-5.4 PD INT8 KV cache requires Mooncake pull mode")
 +        if bool(getattr(transfer, "is_kv_producer", False)) == bool(getattr(transfer, "is_kv_consumer", False)):
 +            raise ValueError("GLM-5.4 PD requires exactly one KV transfer role")
-+    if getattr(parallel, "enable_dbo", False):
-+        raise ValueError("GLM-5.4 does not support DBO")
++    if getattr(parallel, "enable_dbo", False) or getattr(parallel, "use_ubatching", False):
++        raise ValueError("GLM-5.4 does not support DBO or micro-batching")
 +    if getattr(config, "llama_4_scaling", None) is not None:
 +        raise ValueError("GLM-5.4 does not support llama_4_scaling")
 +    return loop
@@ -2373,121 +2387,6 @@ index 000000000..878bea11d
 +        return torch.zeros_like(q_latent)
 +    first = tuple(torch.cat(parts, dim=axis) for parts, axis in zip(zip(*results), (0, 1, 1)))
 +    return _merge_banks(first, local_result)
-diff --git a/vllm_ascend/models/glm54/kv_cache.py b/vllm_ascend/models/glm54/kv_cache.py
-new file mode 100644
-index 000000000..a6a68346c
---- /dev/null
-+++ b/vllm_ascend/models/glm54/kv_cache.py
-@@ -0,0 +1,109 @@
-+# SPDX-License-Identifier: Apache-2.0
-+
-+import weakref
-+
-+import torch
-+from torch import nn
-+from vllm.forward_context import get_forward_context
-+
-+from vllm_ascend.ascend_config import get_ascend_config
-+from vllm_ascend.attention.mla_v1 import AscendMLAAttention
-+from vllm_ascend.models.glm54.cache_config import Glm54WindowCacheSpec
-+from vllm_ascend.models.glm54.loop import two_bank_mla
-+
-+
-+class LoopKVCache(AscendMLAAttention):
-+    """An independently managed window cache for the second loop pass."""
-+
-+    def __init__(self, source: AscendMLAAttention, prefix: str, window: int, vllm_config):
-+        nn.Module.__init__(self)
-+        self._source_ref = weakref.ref(source)
-+        self.layer_name = prefix
-+        self.kv_cache = torch.tensor([])
-+        self.impl = source.impl
-+        self.window = window
-+        self.saved_indices: torch.Tensor | None = None
-+        context = vllm_config.compilation_config.static_forward_context
-+        if prefix in context:
-+            raise ValueError(f"Duplicate loop cache: {prefix}")
-+        context[prefix] = self
-+
-+    def __getattr__(self, name):
-+        try:
-+            return super().__getattr__(name)
-+        except AttributeError:
-+            source = self._source_ref()
-+            if source is None:
-+                raise RuntimeError("Loop cache outlived its physical layer") from None
-+            return getattr(source, name)
-+
-+    def get_attn_backend(self):
-+        return self._source_ref().get_attn_backend()
-+
-+    def get_kv_cache_spec(self, vllm_config):
-+        source = self._source_ref().get_kv_cache_spec(vllm_config)
-+        return Glm54WindowCacheSpec(
-+            block_size=source.block_size,
-+            num_kv_heads=source.num_kv_heads,
-+            head_size=source.head_size,
-+            dtype=source.dtype,
-+            cache_dtype_str=source.cache_dtype_str,
-+            sliding_window=self.window,
-+            uses_packed_sfa_main_cache=source.uses_packed_sfa_main_cache,
-+        )
-+
-+    def process_weights_after_loading(self, act_dtype=None):
-+        # The physical layer owns projection weights and their postprocessing.
-+        pass
-+
-+    def save_topk(self, indices: torch.Tensor) -> None:
-+        # The indexer can overwrite its work buffer before the second pass.
-+        self.saved_indices = indices.clone()
-+
-+    def attend(self, hidden_states, main_cache, metadata, output):
-+        impl = self.impl
-+        num_tokens = metadata.num_actual_tokens
-+        if num_tokens == 0:
-+            return output.zero_()
-+        assert self.saved_indices is not None
-+        local_metadata = get_forward_context().attn_metadata[self.layer_name]
-+        q_c, kv = impl._project_native_qkv(hidden_states[:num_tokens])
-+        cos, sin = metadata.cos[:num_tokens], metadata.sin[:num_tokens]
-+        slots = local_metadata.slot_mapping[:num_tokens]
-+        kv_components = impl.exec_kv(kv, cos, sin, self.kv_cache, slots, local_metadata)
-+        if impl.uses_packed_sfa_main_cache:
-+            k_rope, k_latent, scales = kv_components
-+            impl._store_packed_kv_cache(k_rope, k_latent, scales, self.kv_cache, slots, local_metadata)
-+        q_latent, q_rope = impl._q_proj_and_k_up_proj(q_c)
-+        q_rope = impl.rope_single(q_rope, cos, sin)
-+        kwargs = {"local_block_table": local_metadata.block_table}
-+        attention = two_bank_mla
-+        if impl.uses_packed_sfa_main_cache:
-+            kwargs["quant_block_size"] = impl.sfa_qsfa_tile_size
-+        elif (
-+            get_ascend_config().ascend_fusion_config.fusion_ops_two_bank_mla
-+            and metadata.num_prefills == 0
-+            and q_latent.shape[-1] == 512
-+            and q_rope.shape[-1] == 64
-+        ):
-+            from vllm_ascend.ops.tilelang.two_bank_mla import CUBE_MAX_HEADS, two_bank_mla_tilelang
-+
-+            if q_latent.shape[1] <= CUBE_MAX_HEADS:
-+                attention = two_bank_mla_tilelang
-+        latent_output = attention(
-+            q_latent,
-+            q_rope,
-+            main_cache,
-+            self.kv_cache,
-+            self.saved_indices[:num_tokens],
-+            metadata.block_table,
-+            metadata.query_start_loc,
-+            metadata.seq_lens,
-+            self.window,
-+            impl.scale,
-+            **kwargs,
-+        )
-+        impl._start_o_proj_weight_gather()
-+        impl._finalize_o_proj(impl._v_up_proj(latent_output), output[:num_tokens])
-+        output[num_tokens:].zero_()
-+        return output
 diff --git a/vllm_ascend/models/glm54/layout.py b/vllm_ascend/models/glm54/layout.py
 new file mode 100644
 index 000000000..f8f2c8d45
@@ -17322,250 +17221,6 @@ index 000000000..bff455994
 +DIRECT_FP8_ROW_BYTES = 656
 +DIRECT_FP8_TOPK = 2048
 +DIRECT_FP8_WINDOW = 128
-diff --git a/vllm_ascend/ops/tilelang/two_bank_mla_cube_kernel.py b/vllm_ascend/ops/tilelang/two_bank_mla_cube_kernel.py
-new file mode 100644
-index 000000000..bfaab1f04
---- /dev/null
-+++ b/vllm_ascend/ops/tilelang/two_bank_mla_cube_kernel.py
-@@ -0,0 +1,238 @@
-+# SPDX-License-Identifier: Apache-2.0
-+# mypy: disable-error-code="valid-type"
-+
-+import tilelang  # type: ignore[import-not-found]
-+import tilelang.ascend.language as T  # type: ignore[import-not-found]
-+from tilelang.ascend.language import simd as S  # type: ignore[import-not-found]
-+from tilelang.layout import make_ascend_compact_nz_layout  # type: ignore[import-not-found]
-+
-+LATENT_DIM = 512
-+ROPE_DIM = 64
-+QUERY_DIM = LATENT_DIM + ROPE_DIM
-+HEAD_TILE = 16
-+KEY_TILE = 128
-+GATHER_TILE = 16
-+VF_THREADS = 128
-+MASKED_SCORE = -3.4028234663852886e38
-+
-+
-+@tilelang.jit(out_idx=None, target="ascend")
-+def prepare_two_bank_mla(heads, topk, window, page_size, dtype, strides, index_dtypes):
-+    tokens = T.dynamic("tokens")
-+    requests = T.dynamic("requests")
-+    gp = T.dynamic("global_pages")
-+    lp = T.dynamic("local_pages")
-+    gw = T.dynamic("global_width")
-+    lw = T.dynamic("local_width")
-+    pad_heads = tilelang.math.cdiv(heads, HEAD_TILE) * HEAD_TILE
-+    count = tilelang.math.cdiv(topk + window, KEY_TILE) * KEY_TILE
-+    width = max(topk, 1)
-+
-+    # Pack both banks with separate entries, including overlapping logical positions.
-+    @T.prim_func
-+    def main(
-+        Q: T.StridedTensor((tokens, heads, LATENT_DIM), strides[0], dtype),
-+        R: T.StridedTensor((tokens, heads, 64), strides[1], dtype),
-+        G: T.StridedTensor((gp, page_size, 1, LATENT_DIM), strides[2], dtype),
-+        GR: T.StridedTensor((gp, page_size, 1, 64), strides[3], dtype),
-+        L: T.StridedTensor((lp, page_size, 1, LATENT_DIM), strides[4], dtype),
-+        LR: T.StridedTensor((lp, page_size, 1, 64), strides[5], dtype),
-+        Indices: T.Tensor((tokens, width), index_dtypes[0]),
-+        GT: T.Tensor((requests, gw), index_dtypes[1]),
-+        LT: T.Tensor((requests, lw), index_dtypes[2]),
-+        Starts: T.Tensor((requests + 1,), index_dtypes[3]),
-+        Lengths: T.Tensor((requests,), index_dtypes[4]),
-+        QP: T.Tensor((tokens, pad_heads, QUERY_DIM), dtype),
-+        KV: T.Tensor((tokens, count, QUERY_DIM), dtype),
-+        Mask: T.Tensor((tokens, count), "int32"),
-+    ):
-+        with T.Kernel(tokens * (count // GATHER_TILE)) as task:
-+            token = task // (count // GATHER_TILE)
-+            group = task % (count // GATHER_TILE)
-+            pages = T.alloc_shared((GATHER_TILE,), "int64")
-+            offsets = T.alloc_shared((GATHER_TILE,), "int32")
-+            valid = T.alloc_shared((GATHER_TILE,), "int32")
-+            with T.SimtVF(threads=GATHER_TILE):
-+                lower = T.alloc_var("int32", init=0)
-+                upper = T.alloc_var("int32", init=requests)
-+                while lower + 1 < upper:
-+                    middle = (lower + upper) // 2
-+                    if Starts[middle] <= token:
-+                        lower = middle
-+                    else:
-+                        upper = middle
-+                pos = Lengths[lower] - (Starts[lower + 1] - Starts[lower]) + token - Starts[lower]
-+                for row in T.Parallel(GATHER_TILE):
-+                    entry = group * GATHER_TILE + row
-+                    logical = T.alloc_var("int64", init=-1)
-+                    physical = T.alloc_var("int64", init=-1)
-+                    limit = T.alloc_var("int32", init=gp)
-+                    if entry < topk:
-+                        if topk > 0:
-+                            logical = Indices[token, entry]
-+                        if logical >= 0 and logical <= pos and logical // page_size < gw:
-+                            physical = GT[lower, logical // page_size]
-+                    elif entry < topk + window:
-+                        logical = pos - window + 1 + entry - topk
-+                        limit = lp
-+                        if logical >= 0 and logical <= pos and logical // page_size < lw:
-+                            physical = LT[lower, logical // page_size]
-+                    pages[row] = physical
-+                    offsets[row] = T.cast(T.max(logical, 0) % page_size, "int32")
-+                    valid[row] = T.cast(physical >= 0 and physical < limit, "int32")
-+                    Mask[token, entry] = T.cast(physical >= 0 and physical < limit, "int32")
-+            with T.SimtVF(threads=VF_THREADS):
-+                for row, col in T.Parallel(GATHER_TILE, QUERY_DIM):
-+                    entry = group * GATHER_TILE + row
-+                    value = T.alloc_var(dtype, init=0)
-+                    if valid[row] != 0:
-+                        if entry < topk:
-+                            if col < LATENT_DIM:
-+                                value = G[pages[row], offsets[row], 0, col]
-+                            else:
-+                                value = GR[pages[row], offsets[row], 0, col - LATENT_DIM]
-+                        else:
-+                            if col < LATENT_DIM:
-+                                value = L[pages[row], offsets[row], 0, col]
-+                            else:
-+                                value = LR[pages[row], offsets[row], 0, col - LATENT_DIM]
-+                    KV[token, entry, col] = value
-+            if group == 0:
-+                with T.SimtVF(threads=VF_THREADS):
-+                    for head_group in T.serial(pad_heads // HEAD_TILE):
-+                        for row, col in T.Parallel(HEAD_TILE, QUERY_DIM):
-+                            h = head_group * HEAD_TILE + row
-+                            value_q = T.alloc_var(dtype, init=0)
-+                            if h < heads:
-+                                if col < LATENT_DIM:
-+                                    value_q = Q[token, h, col]
-+                                else:
-+                                    value_q = R[token, h, col - LATENT_DIM]
-+                            QP[token, h, col] = value_q
-+
-+    return main
-+
-+
-+@tilelang.jit(out_idx=None, target="ascend")
-+def two_bank_mla_cube_kernel(heads, topk, window, scale, dtype):
-+    tokens = T.dynamic("tokens")
-+    count = tilelang.math.cdiv(topk + window, KEY_TILE) * KEY_TILE
-+    pad_heads = tilelang.math.cdiv(heads, HEAD_TILE) * HEAD_TILE
-+    br = HEAD_TILE
-+    rows = br // 2
-+    bc = KEY_TILE
-+    neg = MASKED_SCORE
-+    vtype = "bfloat16x128" if dtype == "bfloat16" else "float16x128"
-+
-+    # Interleave even/odd probabilities into compact NZ for the Cube PV input.
-+    @T.macro
-+    def softmax(scores, mask, prob, maximum, mass, alpha):
-+        with T.SimdVF():
-+            full = S.pset(32, "PAT_ALL")
-+            one = S.pset(32, "PAT_VL1")
-+            half_mask = S.pset(16, "PAT_VL128")
-+            zero = S.vdup(T.float32(0), "float32", full)
-+            negative = S.vdup(T.float32(neg), "float32", full)
-+            valid_a = S.vcmps(S.vld(mask[0], "NORM"), T.int32(0), full, op="gt")
-+            valid_b = S.vcmps(S.vld(mask[64], "NORM"), T.int32(0), full, op="gt")
-+            me, mo = S.vld2(mask[0], "DINTLV_B32")
-+            valid_e = S.vcmps(me, T.int32(0), full, op="gt")
-+            valid_o = S.vcmps(mo, T.int32(0), full, op="gt")
-+            dst = S.make_ubuf_ptr(T.access_ptr(prob[0, 0], "w", rows + 1, bc), dtype)
-+            for r in range(rows):
-+                a = S.vsel(S.vmuls(S.vld(scores[r, 0], "NORM"), T.float32(scale), full), negative, valid_a)
-+                b = S.vsel(S.vmuls(S.vld(scores[r, 64], "NORM"), T.float32(scale), full), negative, valid_b)
-+                old = S.vld(maximum[r], "BRC_B32")
-+                current = S.vdupv(S.vcmax(S.vmax(a, b, full), full), full)
-+                mx = S.vmax(old, current, full)
-+                adjustment = S.vexpdif(old, mx, full)
-+                S.vsts(scores[r, 0], a, full, "NORM_B32")
-+                S.vsts(scores[r, 64], b, full, "NORM_B32")
-+                S.mem_bar("VST_VLD")
-+                even, odd = S.vld2(scores[r, 0], "DINTLV_B32")
-+                pe = S.vsel(S.vexpdif(even, mx, full), zero, valid_e)
-+                po = S.vsel(S.vexpdif(odd, mx, full), zero, valid_o)
-+                total = S.vadd(
-+                    S.vmul(S.vld(mass[r], "BRC_B32"), adjustment, full), S.vcadd(S.vadd(pe, po, full), full), full
-+                )
-+                S.vsts(maximum[r], mx, one, "ONEPT_B32")
-+                S.vsts(mass[r], total, one, "ONEPT_B32")
-+                S.vsts(alpha[r], adjustment, one, "ONEPT_B32")
-+                lo = T.reinterpret(S.vcvt(pe, dtype, full, part=0), "uint16x128")
-+                hi = T.reinterpret(S.vcvt(po, dtype, full, part=1), "uint16x128")
-+                packed = T.reinterpret(S.vor(lo, hi, half_mask), vtype)  # codespell:ignore vor
-+                dst = S.vsstb(packed, dst, T.int32(((rows + 1) << 16) | 1), half_mask, update=True)
-+
-+    @T.prim_func
-+    def main(
-+        Q: T.Tensor((tokens, pad_heads, QUERY_DIM), dtype),
-+        KV: T.Tensor((tokens, count, QUERY_DIM), dtype),
-+        Mask: T.Tensor((tokens, count), "int32"),
-+        Out: T.Tensor((tokens, heads, LATENT_DIM), dtype),
-+    ):
-+        with T.MixedKernel(tokens * (pad_heads // br), sids=2) as (task, sid):
-+            token = task // (pad_heads // br)
-+            head = task % (pad_heads // br) * br
-+            q_l1 = T.alloc_l1((br, QUERY_DIM), dtype)
-+            kv_l1 = T.alloc_l1((bc, QUERY_DIM), dtype)
-+            p_l1 = T.alloc_l1((br, bc), dtype)
-+            q_l0 = T.alloc_l0a((br, 64), dtype)
-+            k_l0 = T.alloc_l0b((bc, 64), dtype)
-+            p_l0 = T.alloc_l0a((br, bc), dtype)
-+            v_l0 = T.alloc_l0b((bc, 128), dtype)
-+            score_l0 = T.alloc_l0c((br, bc), "float32")
-+            value_l0 = T.alloc_l0c((br, 128), "float32")
-+            scores = T.alloc_shared((rows, bc), "float32")
-+            mask = T.alloc_shared((bc,), "int32")
-+            prob = T.alloc_shared((rows + 1, bc), dtype)
-+            T.annotate_layout({prob: make_ascend_compact_nz_layout(prob)})
-+            maximum = T.alloc_shared((64,), "float32")
-+            mass = T.alloc_shared((64,), "float32")
-+            alpha = T.alloc_shared((64,), "float32")
-+            numerator = T.alloc_shared((rows, LATENT_DIM), "float32")
-+            partial = T.alloc_shared((rows, 128), "float32")
-+            with T.SimdVF():
-+                full = S.pset(32, "PAT_ALL")
-+                zero = S.vdup(T.float32(0), "float32", full)
-+                negative = S.vdup(T.float32(neg), "float32", full)
-+                S.vsts(maximum[0], negative, full, "NORM_B32")
-+                S.vsts(mass[0], zero, full, "NORM_B32")
-+                for r in range(rows):
-+                    for c in range(0, LATENT_DIM, 64):
-+                        S.vsts(numerator[r, c], zero, full, "NORM_B32")
-+            T.copy(Q[token, head : head + br, :], q_l1)
-+            for tile in T.serial(count // bc):
-+                T.copy(KV[token, tile * bc : (tile + 1) * bc, :], kv_l1)
-+                T.copy(Mask[token, tile * bc : (tile + 1) * bc], mask)
-+                for panel in T.serial(QUERY_DIM // ROPE_DIM):
-+                    T.copy(q_l1[:, panel * 64 : (panel + 1) * 64], q_l0)
-+                    T.copy(kv_l1[:, panel * 64 : (panel + 1) * 64], k_l0)
-+                    T.gemm(q_l0, k_l0, score_l0, transpose_B=True, clear_accum=panel == 0)
-+                T.dual_copy(score_l0, scores)
-+                softmax(scores, mask, prob, maximum, mass, alpha)
-+                T.dual_copy(prob[:rows, :], p_l1)
-+                T.copy(p_l1, p_l0)
-+                for panel in T.serial(LATENT_DIM // KEY_TILE):
-+                    T.copy(kv_l1[:, panel * 128 : (panel + 1) * 128], v_l0)
-+                    T.gemm(p_l0, v_l0, value_l0, clear_accum=True)
-+                    T.dual_copy(value_l0, partial)
-+                    with T.SimdVF():
-+                        full = S.pset(32, "PAT_ALL")
-+                        for r in range(rows):
-+                            adjust = S.vld(alpha[r], "BRC_B32")
-+                            for c in range(0, 128, 64):
-+                                offset = panel * 128 + c
-+                                old = S.vld(numerator[r, offset], "NORM")
-+                                current_value = S.vld(partial[r, c], "NORM")
-+                                S.vsts(
-+                                    numerator[r, offset],
-+                                    S.vadd(S.vmul(old, adjust, full), current_value, full),
-+                                    full,
-+                                    "NORM_B32",
-+                                )
-+            with T.SimtVF(threads=VF_THREADS):
-+                for r, c in T.Parallel(rows, LATENT_DIM):
-+                    if head + sid * rows + r < heads:
-+                        Out[token, head + sid * rows + r, c] = numerator[r, c] / T.if_then_else(mass[r] > 0, mass[r], 1)
-+
-+    return main
 diff --git a/vllm_ascend/ops/tilelang/two_bank_mla_fp8_kernel.py b/vllm_ascend/ops/tilelang/two_bank_mla_fp8_kernel.py
 new file mode 100644
 index 000000000..9a7aa3b7e

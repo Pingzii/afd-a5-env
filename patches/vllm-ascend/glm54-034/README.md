@@ -15,9 +15,9 @@ native eager numerics.
 - Initial GLM support commit: `471d573efc3b50fc2a868b8c4eb55ab7bcf6b922`
   (parent `9915d8acf49d7e9ca995391203f7a8b4c456269d`)
 - Patch source branch: local `glm54-034-port` @
-  `84b503d16e4d8fc10961a40f50ba0c5311dd4c7b`
+  `ff4826881020eae7f403ccf3dbbcab10f95510d5`
 - AFD source: `Pingzii/afd-plugin:feat/glm54-stage1` @
-  `e4ddd0273e9a0d6a41d6b625b9dafa754e46c94d`
+  `6eaff4c155204f67ac48168ba7f8074b1a02ec8c`
 
 The donor tag's `.github/vllm-main-verified.commit` is `c410543d`, matching
 7dcdb690. That is a main-line marker, not proof of API compatibility with the
