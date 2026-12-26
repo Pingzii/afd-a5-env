@@ -12,6 +12,7 @@
 | 回移 patch | `glm54-034-import-handoff` 中的 `0001-glm54-034-import.patch`；SHA256 `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c` |
 | AFD | `Pingzii/afd-plugin:feat/glm54-stage1` @ `6eaff4c155204f67ac48168ba7f8074b1a02ec8c` |
 | GLM 供体 | `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568` |
+| 原生端口当前 HEAD | `11193dc3b7494d346e1b8606ebc5d8eeb8f80eb3`（MXFP8 元数据兼容；尚未生成 native patch） |
 
 导入/注册 smoke 已于 2026-12-26 在 125（`glm54-t0-afd`）六阶段 PASS；结果只证明导入、配置 hook、别名注册和准入 helper。**里程碑关闭，但原生模型适配未完成。**
 
@@ -193,3 +194,33 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
 6. 通过后再进入 AFD 同步 eager 的 A/F 构造、权重加载、通信与数值对比。
 
 在上述完成前，状态保持为：**import/registration milestone closed；native GLM eager pending；AFD model validation pending。**
+
+## 6. 2026-12-26 现场只读采集结果（125）
+
+- checkpoint：`/home/weights/GLM-5.4-OPD-MXFP8`（别名 `/mnt/share/weight/GLM-5.4-OPD-MXFP8`）；
+  282 个 safetensors 分片，权重约 **726.654 GiB**，顶层 289 文件；vision 存在，MTP=1（仍排除）。
+- 架构：`GlmLoopForConditionalGeneration`，`model_type=glm_loop`；物理层 78、
+  逻辑槽 106（26+28×2+24）；hidden 6144、q_lora 2048、kv_lora 512、64 heads、
+  index_topk 2048；vision 配置存在。
+- 量化：`quant_method=mxfp8`、`fmt=e4m3`、`weight_block_size=[1,32]`、
+  `scale_fmt=ue8m0`、scale 嵌入 `weight_scale_inv`（U8）；未发现 `quant_model_description.json`；
+  `modules_to_not_convert` 893 项。
+- 设备：141.61.101.125，8 × Ascend950DT，单卡 HBM 98,304 MiB（96 GiB/卡）；
+  用户/调度口径 8 卡可用，但当前 NPU 4-7 被 `hajimi-sglang` 占用，共享、需机时协商；
+  容器 `glm54-t0-afd`，`/dev/shm=2 GiB`。
+- **资源阻塞（算术）**：8 卡物理 HBM 合计 768 GiB；按空闲基线 4,766 MiB/卡扣减约
+  730.77 GiB，对比 726.65 GiB 权重仅余约 **4.12 GiB**（未计 KV、activation、通信、workspace）。
+  4 卡物理 384 GiB 明显不足。**当前不能据此启动完整原生 eager 加载；需要用户决定扩容、
+  释放资源或调整目标资源/checkpoint 方案。**
+- 现场还发现 `SOC_VERSION=ascend950dt_9582` 与实际 `npu-smi` NPU Name `9592` 不同；
+  原生 eager 前需显式确认/设置 `SOC_VERSION=ascend950dt_9592`。
+- 量化兼容性：实际 checkpoint 的 `mxfp8` 会解析为 `modelopt_mxfp8`，而原生
+  `validate_glm54_config()` 原先只接受 `fp8`/`ascend`；蓝区已补 `final` 源码提交
+  `11193dc3b`（allowlist + `modules_to_not_convert -> ignored_layers` 兼容），
+  但该提交尚未重新生成 native patch，也未在绿区执行；不得把旧 import-smoke patch
+  当作 native eager 输入。
+
+**下一步不是直接启动模型**：先由用户确认资源方案（8 卡是否能在共享机上完整释放/扩容，
+或是否有更大内存节点/其他 checkpoint 方案），并由绿区只读确认 `config.json` 中
+`ignored_layers` 是否存在及量化配置解析结果；蓝区再把 `11193dc3b` 的 quant 修复生成
+新 patch，另写 native eager 运行交接。
