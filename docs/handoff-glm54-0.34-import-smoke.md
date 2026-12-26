@@ -6,7 +6,7 @@
 > - vLLM-Ascend 基线：`7dcdb690caf879a17ab07382880d5773f5202e20`
 > - 回移 patch：本私仓 `patches/vllm-ascend/glm54-034/0001-glm54-034-import.patch`；
 >   由本地分支 `glm54-034-port` @
->   `ff4826881020eae7f403ccf3dbbcab10f95510d5` 生成；供体 GLM
+>   `3ba7e1cde5aacc9d4405b331be35e431495ee08b` 生成；供体 GLM
 >   `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568`
 > - vLLM 运行基线：`62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`
 >
@@ -139,7 +139,7 @@ git status --short
 ## 5. 回报行
 
 ```text
-RESULT: task=glm54-034-import-smoke afd_sha=6eaff4c155204f67ac48168ba7f8074b1a02ec8c ascend_sha=ff4826881020eae7f403ccf3dbbcab10f95510d5 stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
+RESULT: task=glm54-034-import-smoke afd_sha=6eaff4c155204f67ac48168ba7f8074b1a02ec8c ascend_sha=3ba7e1cde5aacc9d4405b331be35e431495ee08b stage=<all|environment|imports|registration|config_map|registry_classes|admission_helper> status=<PASS|FAIL|BLOCKED>
 ENV: host=<name> container=<name> vllm=<ver/sha> vllm_ascend=<sha> afd_plugin=<sha> torch=<ver> torch_npu=<ver> cann=<ver>
 EVIDENCE: <run_dir>/glm54_import_smoke.log
 ```

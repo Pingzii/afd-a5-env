@@ -297,10 +297,10 @@ index 000000000..e1298ff24
 +        glm54_cache_groups(config, specs)
 diff --git a/tests/ut/models/test_glm54_config.py b/tests/ut/models/test_glm54_config.py
 new file mode 100644
-index 000000000..0719ca879
+index 000000000..0b8f99a92
 --- /dev/null
 +++ b/tests/ut/models/test_glm54_config.py
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,166 @@
 +# SPDX-License-Identifier: Apache-2.0
 +
 +from contextlib import nullcontext
@@ -320,6 +320,7 @@ index 000000000..0719ca879
 +    Glm54MTPArchitecture,
 +    draft_hf_config,
 +)
++from vllm_ascend.models.glm54.layout import Glm54Layout
 +from vllm_ascend.models.glm54.model import Glm54ForCausalLM
 +
 +
@@ -392,10 +393,12 @@ index 000000000..0719ca879
 +    nn.Module.__init__(model)
 +    model.config = SimpleNamespace(num_hidden_layers=3)
 +    model.model = nn.Module()
++    model.model.loop_layout = Glm54Layout(1, 1, 2, 3)
 +    model.model.damp_gates = nn.ModuleList(nn.Module() for _ in range(2))
 +    for gate in model.model.damp_gates:
 +        gate.proj = nn.Linear(4, 1)
-+    model.model.layers = nn.ModuleList(nn.Linear(4, 4, bias=False) for _ in range(3))
++    model.model.layers = nn.ModuleList(nn.Linear(4, 4, bias=False) for _ in range(4))
++    model.make_empty_intermediate_tensors = Mock()
 +    weights = [
 +        ("model.language_model.layers.2.weight", torch.full((4, 4), 7.0)),
 +        ("model.language_model.layers.3.enorm.weight", torch.ones(4)),
@@ -407,10 +410,10 @@ index 000000000..0719ca879
 +        ]
 +    loaded = model.load_weights(iter(weights))
 +    assert loaded == {
-+        "model.layers.2.weight",
++        "model.layers.3.weight",
 +        *(f"model.damp_gates.{cycle}.proj.{param}" for cycle in range(2) for param in ("weight", "bias")),
 +    }
-+    assert torch.all(model.model.layers[2].weight == 7)
++    assert torch.all(model.model.layers[3].weight == 7)
 +    for cycle in range(2):
 +        assert torch.all(model.model.damp_gates[cycle].proj.weight == cycle + 2)
 +        assert model.model.damp_gates[cycle].proj.bias[0] == cycle + 0.25
