@@ -37,9 +37,13 @@
 - 供体 GLM 为 `9eb6c707`；其 `.github/vllm-main-verified.commit` 为
   `c410543d`，与 7dcdb690 相同，但这只是 main 线标记，不等于已验证
   vLLM `62d4bc3c` release API。
-- 本地 patch 已通过 `git apply --check`（针对干净 7dcdb690），包含 66 个文件、
-  +18496/-35（新增 GLM layout/loop/model/attention/cache、TileLang/CUTLASS
+- 本地 patch 已通过 `git apply --check`（针对干净 7dcdb690），包含 65 个文件、
+  +18297/-60（新增 GLM layout/loop/model/attention/cache、TileLang/CUTLASS
   helper、配置注册等）；相关 Python 已 `py_compile`，内部 import/符号静态检查通过。
+- 复核后的两项 P2 已关闭：AFD 公共校验拒绝 DBO/use_ubatching、MTP/speculative
+  和 HiSparse；原生 validator 同样拒绝 use_ubatching；原生测试旧接口及 checkpoint
+  loader fixture 已对齐当前供体/生产 API。复核记录的相关 host + 文档契约测试
+  182 passed；蓝区本轮重跑相关 host + 文档契约 171 passed。
 - 这是原生 GLM 回移的中间里程碑，不能称为原生 GLM 支持完成；仍需补 SFA/worker/
   KV 剩余集成、AFD 构造与真实权重/设备验证。
 - 旧 0.35 目标栈及交接（AFD 20015b41/289e2c4d）仅保留历史归属，不用于本文件。
