@@ -1,12 +1,25 @@
 # AFD A5 项目仓
 
+## 当前分支：GLM-5.4 native patch-only 交付
+
+`glm54-034-native-patch` 只交付冻结 patch 和交接文档，**不更新或验证本仓继承的
+完整环境源码快照**。本轮使用外部实际 checkout 的 vLLM `62d4bc3c` +
+vLLM-Ascend `7dcdb690`，新 patch 来源 `031c2722`；不要执行下方历史快照。
+
+- [更换/撤销 patch、G1 停止条件](docs/handoff-glm54-0.34-native-patch.md)
+- [Patch 身份与校验结果](patches/vllm-ascend/glm54-034/README.md)
+- [G0 容量结果](docs/handoff-glm54-0.34-mxfp8-budget.md#g0-accepted-result-2026-12-26)
+
+G0 静态检查已收到用户回传 PASS；8 卡 AFD G2/G3 暂停，native G1 尚未授权。
+绿区应用新 patch 后停止，等待设备健康及稳定窗口确认。
+
 Ascend A5 上 Attention/FFN 分离部署（AFD）的**唯一真源**：配套源码快照 + 版本清单 +
 项目 patch + 执行脚本 + 排错规范 + 踩坑记录 + 当前进展。
 
 蓝绿协作里它是传输通道：**蓝区**改完 push 这里的精确提交，**绿区** fetch 后按脚本运行。
 绿区只读（只能 fetch / 改本地文件 / 跑进程 / 写 `/tmp`），**任何 push / upload 都是合规违规**。
 
-## 版本清单
+## 历史环境快照版本（非本轮 GLM 运行栈）
 
 | 仓 | commit | 版本 | 上游 |
 |---|---|---|---|

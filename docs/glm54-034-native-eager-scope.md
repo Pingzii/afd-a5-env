@@ -1,5 +1,12 @@
 # GLM-5.4 原生 GLM eager（社区 0.34）第一阶段范围与差异清单
 
+当前 gate 更新：G0 已收到用户回传 PASS 摘要；仅 native TP8/EP1、L4096 有
+静态容量可能，余量约 239 MiB。当前 8 卡 AFD G2/G3 因 F 权重容量下界失败
+而暂停。G1 **尚未授权**，需先应用本轮冻结 native patch、确认 NPU0/1 健康
+及稳定窗口；完整记录见 [G0 结果](handoff-glm54-0.34-mxfp8-budget.md#g0-accepted-result-2026-12-26)
+与 [patch-only 交接](handoff-glm54-0.34-native-patch.md)。下表中的 `3ba7e1cd`
+仍表示上一次绿区已应用状态，不代表本轮新 patch 已在绿区应用。
+
 更新：2026-12-26。本文只覆盖 **原生 GLM-5.4 eager**，不包含 AFD 同步 eager、Graph、HiSparse、DCP/PCP、MTP、DBO/ubatching 或 PD。导入/注册预检里程碑已关闭；原生模型构造、checkpoint 加载、设备数值尚未验证。
 
 ## 1. 身份与已关闭里程碑
@@ -12,7 +19,7 @@
 | 回移 patch | `glm54-034-import-handoff` 中的 `0001-glm54-034-import.patch`；SHA256 `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c` |
 | AFD | `Pingzii/afd-plugin:feat/glm54-stage1` @ `6eaff4c155204f67ac48168ba7f8074b1a02ec8c` |
 | GLM 供体 | `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568` |
-| 原生端口当前 HEAD | `031c27224296e48d5e0ce527558c750b8a2bf0d9`（MXFP8 修复 + logical coda 排除测试修正；native patch 尚未发布） |
+| 原生端口当前 HEAD | `031c27224296e48d5e0ce527558c750b8a2bf0d9`（MXFP8 修复 + logical coda 排除测试修正；冻结 native patch SHA256 `c577afb2d526e8a717ee47d7ce9d582caa4a15a37d72a86910930bd48fe55332`，绿区应用与 G1 仍待执行） |
 
 导入/注册 smoke 已于 2026-12-26 在 125（`glm54-t0-afd`）六阶段 PASS；结果只证明导入、配置 hook、别名注册和准入 helper。**里程碑关闭，但原生模型适配未完成。**
 

@@ -1,0 +1,26 @@
+{
+  "status": "frozen_blue_side_not_device_qualified",
+  "ascend_base": "7dcdb690caf879a17ab07382880d5773f5202e20",
+  "native_source": "031c27224296e48d5e0ce527558c750b8a2bf0d9",
+  "native_source_tree": "a839f20a28c24b60356091bd25bb157185728e5a",
+  "vllm_runtime": "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca",
+  "donor": "9eb6c707d5c424593d47457dfd0add68556d8568",
+  "patch_file": "0001-glm54-034-native.patch",
+  "sha256": "c577afb2d526e8a717ee47d7ce9d582caa4a15a37d72a86910930bd48fe55332",
+  "replaces_file": "0001-glm54-034-import.patch",
+  "replaces_sha256": "10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c",
+  "changed_files": 65,
+  "python_syntax_checked": 63,
+  "diff_stat": "65 files changed, 18515 insertions(+), 60 deletions(-)",
+  "checks": {
+    "base_apply_check": "passed_temporary_index",
+    "old_reverse_new_apply": "passed_temporary_index",
+    "source_tree_exact_match": "passed",
+    "new_reverse_to_base": "passed_temporary_index",
+    "native_source_worktree_clean": true,
+    "base_worktree_apply_check": "passed_clean_7dcdb690_worktree"
+  },
+  "g0_source": "user-returned summary; raw evidence retained in green zone",
+  "g1_authorized": false,
+  "npu_validation": "not run"
+}

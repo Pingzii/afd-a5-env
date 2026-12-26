@@ -1,5 +1,11 @@
 # AGENTS.md — AFD A5 量化工作区
 
+> 本分支 `glm54-034-native-patch` 仅交付 GLM-5.4 patch/文档；本轮版本与停止条件
+> 见 [patch-only 交接](docs/handoff-glm54-0.34-native-patch.md)。目标是实际外部
+> checkout 的 vLLM `62d4bc3c` + Ascend `7dcdb690`，patch 来源 `031c2722`。
+> 下方旧版本表及本仓继承的源码快照属于历史，不应用于本轮构建或 G1。
+> G1 尚未授权；8 卡 AFD G2/G3 暂停。蓝绿区边界继续有效。
+
 > **本文件是工作区级导航，不是子仓规范。**
 > 每个子仓有自己的 `AGENTS.md`，**进仓改代码前必须读那一份**。
 > 最后更新：2026-10-12

@@ -1,56 +1,55 @@
-# GLM-5.4 native Ascend support backport (community 0.34 baseline)
+# GLM-5.4 native backport: frozen community 0.34 candidate
 
-Target: `vllm-ascend` at `7dcdb690caf879a17ab07382880d5773f5202e20`
-(vLLM runtime base `62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`).
+This directory carries two **alternative full patches** against the same
+vLLM-Ascend base. Do not stack them.
 
-This is an **intermediate** native GLM backport for module import/registration
-smoke. It is not yet a complete GLM-5.4 runtime port and is not evidence for
-native eager numerics.
+| Artifact | Source commit | Role |
+| --- | --- | --- |
+| `0001-glm54-034-import.patch` | `3ba7e1cde5aacc9d4405b331be35e431495ee08b` | Historical import/registration smoke, still applied on the last reported green environment |
+| `0001-glm54-034-native.patch` | `031c27224296e48d5e0ce527558c750b8a2bf0d9` | Native eager candidate with MXFP8 allowlist, exclusion/scale mapping, and coda test fixes |
 
-## Sources
+The frozen native patch is **not runtime-qualified**. G0 has established only
+a very narrow native TP8/EP1/L4096 capacity possibility; G1 is not authorized
+by this delivery. Full-model AFD G2/G3 on the current eight devices is paused.
 
-- vLLM-Ascend base: `7dcdb690caf879a17ab07382880d5773f5202e20`
-- GLM donor snapshot: tag `glm54-main-2026-12-05` @
-  `9eb6c707d5c424593d47457dfd0add68556d8568`
-- Initial GLM support commit: `471d573efc3b50fc2a868b8c4eb55ab7bcf6b922`
-  (parent `9915d8acf49d7e9ca995391203f7a8b4c456269d`)
-- Patch source branch: local `glm54-034-port` @
-  `3ba7e1cde5aacc9d4405b331be35e431495ee08b`
-- AFD source: `Pingzii/afd-plugin:feat/glm54-stage1` @
-  `6eaff4c155204f67ac48168ba7f8074b1a02ec8c`
+## Identity
 
-The donor tag's `.github/vllm-main-verified.commit` is `c410543d`, matching
-7dcdb690. That is a main-line marker, not proof of API compatibility with the
-vLLM 0.34 release `62d4bc3c`; target smoke must verify on the actual stack.
+- vLLM-Ascend base: `7dcdb690caf879a17ab07382880d5773f5202e20`.
+- vLLM runtime: `62d4bc3c7e33b1b6c906e233e6af2d3506c482ca` (0.34.0).
+- GLM donor: `glm54-main-2026-12-05` at
+  `9eb6c707d5c424593d47457dfd0add68556d8568`.
+- Native patch SHA256:
+  `c577afb2d526e8a717ee47d7ce9d582caa4a15a37d72a86910930bd48fe55332`.
+- Historical import patch SHA256:
+  `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c`.
+- Exact source tree and blue-side checks: `native-manifest.json`.
 
-## Apply
+The donor/base main-line marker `c410543d` does not establish release API or
+runtime compatibility. The source diff has 65 files, +18515/-60; 63 changed
+Python files passed syntax parsing. It contains no C++ source delta, but
+native kernels, CANN/runtime compatibility, weight loading, and numerics
+still need the target environment.
 
-From the actual vllm-ascend checkout that Python imports:
+## Apply, replace, and revert
 
-```bash
-git status --short
-git rev-parse HEAD
-# must be 7dcdb690caf879a17ab07382880d5773f5202e20
-git apply --check /path/to/0001-glm54-034-import.patch
-git apply /path/to/0001-glm54-034-import.patch
-```
+Follow the [patch-only green handoff](../../../docs/handoff-glm54-0.34-native-patch.md).
+It checks the exact source base and patch hashes, replaces the old patch
+rather than stacking, and preserves a rollback to the old patch.
 
-The patch is Python/README-only; no C++ rebuild is part of this step.
-Confirm `python -c "import vllm_ascend; print(vllm_ascend.__file__)"` points
-into the patched checkout.
+Blue validation used a separate temporary Git index, leaving source worktrees
+unchanged. Applying the new patch to the base produced exactly source tree
+`a839f20a28c24b60356091bd25bb157185728e5a`; reverse returned to the base.
+Old reverse/new apply was also checked against the frozen historical patch.
+These are patch/source checks, not target-stack imports or NPU tests.
 
-## Revert
+## Scope and gates
 
-```bash
-git apply -R /path/to/0001-glm54-034-import.patch
-git status --short
-```
+The artifact includes the current port's layout/config/model/loop/cache/SFA,
+worker integration, quantization compatibility and helper modules. Included
+helper files do not enlarge this run's support scope: text only, native eager,
+no Graph/DBO/MTP/HiSparse/PCP/DCP/QLI-QSFA optimization or AFD communication.
 
-## Scope
-
-- Included: GLM layout/config/model/loop/cache/attention, helper modules,
-  model/config registration, and 0.34-specific indexer/KV-cache adaptations.
-- Not included yet: complete SFA/worker/patch integration, native eager
-  baseline, AFD model construction, checkpoint load, or NPU execution.
-- Do not run this patch on the old 0.35 target stack or mix it with the old
-  `glm54-stage1-smoke-handoff` instructions.
+The [G0 capacity result](../../../docs/handoff-glm54-0.34-mxfp8-budget.md#g0-accepted-result-2026-12-26)
+and [native scope](../../../docs/glm54-034-native-eager-scope.md) describe the
+remaining health, scheduling, memory and numerical gates. G1 remains pending
+after patch application; this delivery supplies no automatic model launch.
