@@ -12,7 +12,7 @@
 | 回移 patch | `glm54-034-import-handoff` 中的 `0001-glm54-034-import.patch`；SHA256 `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c` |
 | AFD | `Pingzii/afd-plugin:feat/glm54-stage1` @ `6eaff4c155204f67ac48168ba7f8074b1a02ec8c` |
 | GLM 供体 | `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568` |
-| 原生端口当前 HEAD | `11193dc3b7494d346e1b8606ebc5d8eeb8f80eb3`（MXFP8 元数据兼容；尚未生成 native patch） |
+| 原生端口当前 HEAD | `d9b86550a814cab7af23baa422c56f6e5412b722`（MXFP8 scale 与排除语义修复；native patch 尚未发布） |
 
 导入/注册 smoke 已于 2026-12-26 在 125（`glm54-t0-afd`）六阶段 PASS；结果只证明导入、配置 hook、别名注册和准入 helper。**里程碑关闭，但原生模型适配未完成。**
 
@@ -215,14 +215,20 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
 - 现场还发现 `SOC_VERSION=ascend950dt_9582` 与实际 `npu-smi` NPU Name `9592` 不同；
   原生 eager 前需显式确认/设置 `SOC_VERSION=ascend950dt_9592`。
 - 量化兼容性：实际 checkpoint 的 `mxfp8` 会解析为 `modelopt_mxfp8`，而原生
-  `validate_glm54_config()` 原先只接受 `fp8`/`ascend`；蓝区已补 `final` 源码提交
-  `11193dc3b`（allowlist + `modules_to_not_convert -> ignored_layers` 兼容），
-  但该提交尚未重新生成 native patch，也未在绿区执行；不得把旧 import-smoke patch
-  当作 native eager 输入。
+  `validate_glm54_config()` 原先只接受 `fp8`/`ascend`；蓝区先提交 `11193dc3b`
+  做 allowlist + `modules_to_not_convert -> ignored_layers` 字段桥接。复核指出该提交
+  仍缺 native scale 名称转换和真实 ModelOpt 排除匹配；蓝区随后在
+  `d9b86550a` 补上 `weight_scale_inv -> weight_scale`（仅 MXFP8）、参数路径到
+  module prefix 的排除归一化及 loader/ModelOpt matcher 测试。该提交尚未生成/发布
+  native patch，也未在绿区执行；不得把旧 import-smoke patch 当作 native eager 输入。
 
-**下一步不是直接启动模型**：先由用户确认资源方案（8 卡是否能在共享机上完整释放/扩容，
-或是否有更大内存节点/其他 checkpoint 方案），并由绿区只读确认 `config.json` 中
-`ignored_layers` 是否存在及量化配置解析结果；蓝区已生成临时 native patch（未发布，
-`git apply --check` 对干净 7dcdb690 通过），资源方案确认后再发布新 patch 并另写
-native eager 运行交接。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint
-目录，已删除并按 289/289 顶层 manifest 核对一致；后续采集脚本只能写独立 `<run_dir>`。
+**下一步不是直接启动模型**：4.12 GiB 只是全 checkpoint 1:1 装入后的粗略差额，必须
+按真实加载路径扣除不加载的 MTP、核对视觉塔是否保留、TP/EP 分片与每 rank 复制参数、
+格式转换/padding、加载峰值以及 KV/activation/HCCL/workspace。蓝区已提交只读预算交接
+`docs/operations/handoff-glm54-0.34-mxfp8-budget.md`（env 分支
+`glm54-034-native-collect`），要求绿区按 safetensors header 统计 tensor 字节、
+导出真实 893 条排除清单并给出 uniform rank 参考值，同时只读核对 build/runtime SoC；
+不据 NPU Name 直接改 `SOC_VERSION`。资源与 rank 预算确定后再发布含 `d9b86550a` 的
+native patch。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint 目录，
+已删除并按 289/289 顶层 manifest 核对一致；后续采集脚本只能写独立 `<run_dir>`。
+`d9b86550a` 的 scale/exclusion 修复仍缺绿区原生测试验证。
