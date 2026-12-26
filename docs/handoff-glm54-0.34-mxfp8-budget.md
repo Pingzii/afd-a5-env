@@ -30,7 +30,7 @@ Health=Warning，`NPU_EXCLUSIVE=no`。下一步先按
 > - AFD：`6eaff4c155204f67ac48168ba7f8074b1a02ec8c`
 > - vLLM-Ascend：`7dcdb690caf879a17ab07382880d5773f5202e20` +
 >   当前端口源码（本交接对应的蓝区 HEAD：
->   `031c27224296e48d5e0ce527558c750b8a2bf0d9`；新 patch 尚未发布）
+>   `031c27224296e48d5e0ce527558c750b8a2bf0d9`；采集时尚未发布，当前新 patch 已冻结交付，绿区应用仍待回报）
 > - vLLM：`62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`
 >
 > 本轮**只读**：不构造/加载模型，不导入权重 tensor，不启动服务，不运行 NPU
@@ -187,5 +187,5 @@ EVIDENCE=<run_dir>/
 - 不把 uniform reference 当作实际运行预算；
 - 不因看到 NPU Name 就改构建目标，不因看到总文件大小就承诺 8 卡可运行。
 
-本轮完成后，蓝区才能把 `031c2722` 中的 scale/exclusion 修复发布为新 patch，并结合
-rank 及 A/F 角色静态预算决定是否进行原生 eager 或 AFD 加载。
+本轮 G0 已按用户回传摘要关闭；蓝区已把 `031c2722` 冻结为完整 native patch。
+后续仅执行 patch-only 更换；G1 待健康/窗口与明确放行，8 卡 AFD G2/G3 暂停。

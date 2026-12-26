@@ -153,12 +153,15 @@ implemented”。蓝区已在 AFD `bf7947b0` 增加并注册
 
 ## 4. 必须冻结的 checkpoint、量化格式和资源预算
 
-当前尚不能把供体测试里的 78/106 层、FP8 配置当成真实 checkpoint 身份；这些只是供体测试 fixture 值，必须与目标 checkpoint 核对后固化到 `env/versions.json`/本次运行 manifest。
+checkpoint 架构/量化身份已只读采集，G0 预算已回传，见第 6 节及文首 G0 链接。
+以下保留完整运行 manifest 的检查清单；不要重复要求用户提供已经采集的数据，
+也不要把供体 fixture 的不同量化几何写入实际运行配置。
 
-**最少现场输入**（由绿区/用户先给出）：
+**G1 前需要复核的现场约束**：
 
-1. 真实 checkpoint 的**绝对路径**；
-2. 本轮**可使用的 NPU 列表/资源约束**（实际卡数、是否独占、可用 HBM/进程内存上限）。
+1. 已知 checkpoint `/home/weights/GLM-5.4-OPD-MXFP8` 的身份保持不变；
+2. 全部 8 张 NPU 的健康、稳定窗口/共享约束、最新可用 HBM；G0 静态 PASS
+   不代表设备 Warning 或 `NPU_EXCLUSIVE=no` 已解决。
 
 其余身份信息由绿区**只读采集导出**，不要让人逐项手填：
 
@@ -167,16 +170,19 @@ implemented”。蓝区已在 AFD `bf7947b0` 增加并注册
 - checkpoint 文件清单、文件数、SHA256/总大小；
 - 设备可用内存与拓扑约束（`npu-smi` 等只读采集）。
 
-采集后再决定并冻结：
+与完整 G0 报告一起冻结到本次运行 manifest：
 
 - 架构入口：`GlmLoopForCausalLM` 或原生 `GlmLoopForConditionalGeneration`（原生 wrapper 已存在；AFD text-only wrapper 是后续事项，不是原生前置条件）；
 - 物理层/展开层：`num_hidden_layers`、`loop_physical_num_hidden_layers`、`loop_prelude_layers`、`loop_layers`、`loop_coda_layers`、`loop_cycles`、`loop_swa_window`；
 - 模型维度：`hidden_size`、`q_lora_rank`、`kv_lora_rank`、`qk_nope_head_dim`、`qk_rope_head_dim`、`v_head_dim`、`num_attention_heads`、`index_topk`、`indexer_types`；
 - 量化：`quant_method`、`weight_block_size`、`modules_to_not_convert`、scale format/dtype；
 - cache：KV dtype（建议先固定为 BF16 或与 checkpoint 一致的受支持格式）、`block_size`/page size、window cache 预算；
-- 运行资源：实际分配的卡数、HBM 单卡/进程预算、运行拓扑（native 可先验证 TP=1；若必须多卡需明确 TP/DP/EP/PP 和是否 AFD）、`max_model_len`、`max_num_batched_tokens`、`max_num_seqs`、workspace/通信内存、是否使用 eager/Graph（本阶段应 eager、Graph 关闭）。
+- 运行资源：本轮仅 native TP8/EP1、L4096 有静态可能；不尝试 TP1/2/4 或 L8192。
+  核对每卡 HBM、`max_num_batched_tokens`、`max_num_seqs`、workspace/通信内存、
+  KV/page/window 参数；本阶段 eager、Graph 关闭。
 
-**当前缺项**：真实 checkpoint 绝对路径、可分配的 NPU 列表/资源约束尚未在本会话中提供。这些是启动只读采集的最低输入；没有它们不能把原生 eager 结果写成已固定基线。
+**当前未关闭项**：新 patch 的绿区应用、NPU0/1 健康、稳定运行窗口及 G1 明确
+放行；完整 G0 运行参数仍须与现场复核。checkpoint 路径和静态预算不再记为缺项。
 
 供体测试 fixture 中出现的候选数值（**仅供核对，不是实际 checkpoint 身份**）：
 
@@ -200,20 +206,26 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
 
 ## 5. 原生 eager 验收顺序
 
-1. 在 125 上保留当前 `6eaff4c` AFD checkout（不切回 `7825a29`），设置
+以下仅为后续验收顺序，**不是本次运行授权**。先完成 patch-only 交接，并在
+设备健康/稳定窗口确认后由用户放行最小 G1。
+
+1. 在 125 上保留当前 AFD checkout（记录实际 SHA，不切回 `7825a29`），设置
    `VLLM_PLUGINS=ascend,ascend_kv_connector,ascend_model_loader,ascend_service_profiling,ascend_model`
-   排除 `afd`，以 `7dcdb690 + patch` 构造原生 `GlmLoopForCausalLM` 或原生
+   排除 `afd`，以 `7dcdb690 + 本轮冻结 native patch` 构造原生
    `GlmLoopForConditionalGeneration`（文本输入；不加载 AFD 适配器）；记录实际 entry points
    和确认没有 `register_afd()` 执行；
-2. 先只读采集 checkpoint 绝对路径、config/量化/文件信息及可用 NPU 资源；再冻结拓扑；
+2. 复核已完成的 G0 报告及最新可用内存；固定 TP8/EP1、L4096 和报告内的 batch/KV 参数；
 3. 加载真实 checkpoint，记录加载到的参数/manifest 和缺失项；MTP/vision 仅在允许排除清单内；
 4. 用固定小输入做 prefill，再 decode；确认 loop 两轮 gate、coda、MRoPE、main/window KV 和 indexer 路径；
 5. 记录数值参考、内存/KV 峰值、`num_blocks`、失败路径；
-6. 通过后再进入 AFD 同步 eager 的 A/F 构造、权重加载、通信与数值对比。
+6. 通过后保留 native baseline；只有重新满足 AFD 资源条件后，才进入 A/F 构造、
+   加载及 CAMP2P 数值对比。当前 8 卡 G2/G3 继续暂停。
 
 在上述完成前，状态保持为：**import/registration milestone closed；native GLM eager pending；AFD model validation pending。**
 
 ## 6. 2026-12-26 现场只读采集结果（125）
+
+本节保留初轮现场记录；后续 G0 已完成，当前 gate 以文首链接为准。
 
 - checkpoint：`/home/weights/GLM-5.4-OPD-MXFP8`（别名 `/mnt/share/weight/GLM-5.4-OPD-MXFP8`）；
   282 个 safetensors 分片，权重约 **726.654 GiB**，顶层 289 文件；vision 存在，MTP=1（仍排除）。
@@ -238,17 +250,18 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
   做 allowlist + `modules_to_not_convert -> ignored_layers` 字段桥接。复核指出该提交
   仍缺 native scale 名称转换和真实 ModelOpt 排除匹配；蓝区随后在
   `d9b86550a` 补上 `weight_scale_inv -> weight_scale`（仅 MXFP8）、参数路径到
-  module prefix 的排除归一化及 loader/ModelOpt matcher 测试。该提交尚未生成/发布
-  native patch，也未在绿区执行；不得把旧 import-smoke patch 当作 native eager 输入。
+  module prefix 的排除归一化及 loader/ModelOpt matcher 测试。初轮采集时尚未发布
+  native patch；当前已冻结到 `031c2722` 并交付，绿区应用/原生执行仍待完成。
+  不得把旧 import-smoke patch 当作 native eager 输入。
 
-**下一步不是直接启动模型**：4.12 GiB 只是全 checkpoint 1:1 装入后的粗略差额，必须
+**初轮预算要求（已由后续 G0 回报更新）**：4.12 GiB 只是全 checkpoint 1:1 装入后的粗略差额，必须
 按真实加载路径扣除不加载的 MTP、核对视觉塔是否保留、TP/EP 分片与每 rank 复制参数、
 格式转换/padding、加载峰值以及 KV/activation/HCCL/workspace。蓝区已提交只读预算交接
 `docs/operations/handoff-glm54-0.34-mxfp8-budget.md`（env 分支
 `glm54-034-native-collect`），要求绿区按 safetensors header 统计 tensor 字节、
 导出真实 893 条排除清单并给出 uniform rank 参考值，同时只读核对 build/runtime SoC；
-不据 NPU Name 直接改 `SOC_VERSION`。资源与 rank 预算确定后再发布含 `d9b86550a` 的
-native patch。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint 目录，
+不据 NPU Name 直接改 `SOC_VERSION`。后续 G0 的静态结果及当前 native patch
+交付见文首链接。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint 目录，
 已删除并按 289/289 顶层 manifest 核对一致；后续采集脚本只能写独立 `<run_dir>`。
 `d9b86550a` 的 scale/exclusion 修复仍缺绿区原生测试验证；`031c2722` 修正了 coda 排除
 测试（物理 76 只映射 logical 104，logical 76 是负例）。
@@ -261,10 +274,10 @@ stage1 CAMP2P 的角色分工是 `routes_on_attention=False`：
 - **F 角色**：router/gate、shared experts、routed experts（及其 scales）；
 - **A ≥ F**，当前 8 卡总数下最多只有 **4 张 F 卡**。
 
-因此即使原生 GLM TP8 在 8 卡上能装入，也不能推出 8 卡 AFD 可行。需要单独核算 F
-所属权重（router/shared/routed experts + scales）在 ≤4 卡上的每 rank 预算，以及 A 在
-剩余卡上的预算。F 权重按模型结构很可能占 checkpoint 的大部分；在绿区只读统计确认前
-不给出可行性承诺，也不启动 AFD 构造。
+因此即使原生 GLM TP8 在 8 卡上能装入，也不能推出 8 卡 AFD 可行。后续 G0
+已确认 F-owned 为 699.032664 GiB，4A4F 每 F rank 为 174.923015 GiB，连理想
+均分下界都超过可用 HBM。当前 8 卡不启动 AFD 构造/验收；更大资源或变更部署
+目标需重新做逐 rank 预算，包括 A 权重/KV 和各角色运行开销。
 
 能力预算交接需在原生 stats 之外额外给出 F-owned / A-owned 字节归类；若 F-owned 总量
 已经超过 4 卡可用的静态 HBM，则 8 卡 AFD 在 CAMP2P A≥F 约束下直接不可行，需要更多
