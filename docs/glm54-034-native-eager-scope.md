@@ -12,7 +12,7 @@
 | 回移 patch | `glm54-034-import-handoff` 中的 `0001-glm54-034-import.patch`；SHA256 `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c` |
 | AFD | `Pingzii/afd-plugin:feat/glm54-stage1` @ `6eaff4c155204f67ac48168ba7f8074b1a02ec8c` |
 | GLM 供体 | `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568` |
-| 原生端口当前 HEAD | `d9b86550a814cab7af23baa422c56f6e5412b722`（MXFP8 scale 与排除语义修复；native patch 尚未发布） |
+| 原生端口当前 HEAD | `031c27224296e48d5e0ce527558c750b8a2bf0d9`（MXFP8 修复 + logical coda 排除测试修正；native patch 尚未发布） |
 
 导入/注册 smoke 已于 2026-12-26 在 125（`glm54-t0-afd`）六阶段 PASS；结果只证明导入、配置 hook、别名注册和准入 helper。**里程碑关闭，但原生模型适配未完成。**
 
@@ -81,6 +81,15 @@ GlmLoopForConditionalGeneration -> glm54.multimodal.Glm54ForConditionalGeneratio
 文本验证；其构造/视觉塔处理和内存预算仍需现场验证。**缺失的是后续 AFD text-only
 wrapper，不是原生基线的前置条件。** 不要修改 checkpoint architecture 来绕过 wrapper；
 也不要把尚未实现的 AFD wrapper 当作原生 eager 的阻塞。
+
+但实际采集到的目标 checkpoint 正是 `GlmLoopForConditionalGeneration`。对**AFD 模型
+验收**而言，缺口在 **A 侧 text-only wrapper**，不是再复制一个 F 模型类：
+`select_glm54_architecture()` 在 role=ffn 时已能把 ConditionalGeneration 选为
+`AFDGlm54SyncFFN`；仍需验证 nested config 和权重前缀。A 侧目前只有
+`AFDGlmLoopForCausalLM -> AFDGlm54ForCausalLM`，对 ConditionalGeneration 且
+text-only A wrapper 不可用时直接抛出“text-only AFD wrapper ... is not
+implemented”。原生基线可继续使用原生 multimodal wrapper + 文本输入；AFD A/F 直接
+构造当前 checkpoint 会在 A 侧架构选择/注册阶段被拒绝。
 
 ## 3. SFA / worker / KV 必需差异审计
 
@@ -213,7 +222,8 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
   4 卡物理 384 GiB 明显不足。**当前不能据此启动完整原生 eager 加载；需要用户决定扩容、
   释放资源或调整目标资源/checkpoint 方案。**
 - 现场还发现 `SOC_VERSION=ascend950dt_9582` 与实际 `npu-smi` NPU Name `9592` 不同；
-  原生 eager 前需显式确认/设置 `SOC_VERSION=ascend950dt_9592`。
+  不能仅凭 NPU Name 改构建目标或启动时 export 修正；需按复核记录核对安装包 build
+  info、运行时 SoC ID 和 CANN 支持。
 - 量化兼容性：实际 checkpoint 的 `mxfp8` 会解析为 `modelopt_mxfp8`，而原生
   `validate_glm54_config()` 原先只接受 `fp8`/`ascend`；蓝区先提交 `11193dc3b`
   做 allowlist + `modules_to_not_convert -> ignored_layers` 字段桥接。复核指出该提交
@@ -231,4 +241,22 @@ quantization example: quant_method=fp8, weight_block_size=[128,128]
 不据 NPU Name 直接改 `SOC_VERSION`。资源与 rank 预算确定后再发布含 `d9b86550a` 的
 native patch。采集期间绿区曾误写一个 `quantization_config.json` 到 checkpoint 目录，
 已删除并按 289/289 顶层 manifest 核对一致；后续采集脚本只能写独立 `<run_dir>`。
-`d9b86550a` 的 scale/exclusion 修复仍缺绿区原生测试验证。
+`d9b86550a` 的 scale/exclusion 修复仍缺绿区原生测试验证；`031c2722` 修正了 coda 排除
+测试（物理 76 只映射 logical 104，logical 76 是负例）。
+
+## 7. AFD 单独容量约束（不能由原生 TP8 推出）
+
+stage1 CAMP2P 的角色分工是 `routes_on_attention=False`：
+
+- **A 角色**：attention/indexer、dense MLP、embedding/lm_head、norm、loop gates 等；
+- **F 角色**：router/gate、shared experts、routed experts（及其 scales）；
+- **A ≥ F**，当前 8 卡总数下最多只有 **4 张 F 卡**。
+
+因此即使原生 GLM TP8 在 8 卡上能装入，也不能推出 8 卡 AFD 可行。需要单独核算 F
+所属权重（router/shared/routed experts + scales）在 ≤4 卡上的每 rank 预算，以及 A 在
+剩余卡上的预算。F 权重按模型结构很可能占 checkpoint 的大部分；在绿区只读统计确认前
+不给出可行性承诺，也不启动 AFD 构造。
+
+能力预算交接需在原生 stats 之外额外给出 F-owned / A-owned 字节归类；若 F-owned 总量
+已经超过 4 卡可用的静态 HBM，则 8 卡 AFD 在 CAMP2P A≥F 约束下直接不可行，需要更多
+总卡数或调整部署约束。

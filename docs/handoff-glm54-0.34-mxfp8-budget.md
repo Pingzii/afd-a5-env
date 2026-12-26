@@ -6,7 +6,7 @@
 > - AFD：`6eaff4c155204f67ac48168ba7f8074b1a02ec8c`
 > - vLLM-Ascend：`7dcdb690caf879a17ab07382880d5773f5202e20` +
 >   当前端口源码（本交接对应的蓝区 HEAD：
->   `d9b86550a814cab7af23baa422c56f6e5412b722`；新 patch 尚未发布）
+>   `031c27224296e48d5e0ce527558c750b8a2bf0d9`；新 patch 尚未发布）
 > - vLLM：`62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`
 >
 > 本轮**只读**：不构造/加载模型，不导入权重 tensor，不启动服务，不运行 NPU
@@ -97,13 +97,35 @@ candidate TP = 1, 2, 4, 8（如模型配置支持；记录实际可选项）
 的实际加载和释放路径，给出候选 TP/EP 的每 rank 常驻估算及加载峰值；在此之前不启动
 完整模型加载。
 
+### 4.1 AFD A/F 角色预算（必须另算）
+
+原生 TP8 可行不能推出 8 卡 AFD 可行。stage1 CAMP2P 使用
+`routes_on_attention=False`，且要求 **A ≥ F**：
+
+- A 角色：attention/indexer、dense MLP、embedding/lm_head、norm、loop gates 等；
+- F 角色：router/gate、shared experts、routed experts，以及所有对应 scales；
+- 8 卡总数下最多只有 **4 张 F 卡**。
+
+请在统计中额外输出：
+
+```text
+F_OWNED_BYTES: total=<bytes> router=<bytes> shared=<bytes> routed=<bytes> scales=<bytes>
+A_OWNED_BYTES: total=<bytes> attention=<bytes> indexer=<bytes> dense=<bytes> norms=<bytes> embedding_head=<bytes> gates=<bytes> scales=<bytes>
+F_PER_RANK: uniform_f1=<bytes> f2=<bytes> f3=<bytes> f4=<bytes>
+AFD_LAYOUT: candidate=<A cards + F cards> f_bytes_vs_4x96gib=<fits|exceeds|unknown>
+```
+
+F 权重必须包含 scale；F 每个 rank 的预算按候选 F 卡数给出。任何 `F` 总量超过 4 卡
+静态 HBM 的结果都应直接记录，不要求绿区启动；这会让 8 卡 AFD 在 A≥F 下不可行。
+视觉塔和 MTP 仍单独列出，不要混入 F-owned。
+
 ## 5. 设备现场
 
 记录当前：
 
 - `npu-smi info` 的卡状态、空闲/占用 PID、HBM 已用；
-- 本轮可用卡与共享限制（沿用上一轮口径：用户/调度确认 8 卡可用，但与
-  `hajimi-sglang` 共享、当前 4-7 被占用；只记录当前事实，不改变分配）；
+- 本轮可用卡与共享限制（用户后续报告 8 卡已空闲；现场以 `npu-smi` 为准，只记录
+  当前事实，不改变分配）；
 - 单卡 HBM、容器内存限制、`/dev/shm`、host 可用内存；
 - 若只是读 `npu-smi`，不要 kill/stop 任何进程。
 
@@ -115,6 +137,10 @@ QUANT_CONFIG_KEYS=<keys>
 EXCLUSIONS: count=<n> weight_suffix=<n> bias_suffix=<n> module_prefix=<n> has_ignored_layers=<yes/no>
 BUILD: target=<...> runtime_soc=<...> cann=<...> npu_smi_name=<...>
 TENSOR_BYTES: total=<bytes> weight=<bytes> scale=<bytes> language=<bytes> visual=<bytes> mtp=<bytes>
+F_OWNED_BYTES: total=<bytes> router=<bytes> shared=<bytes> routed=<bytes> scales=<bytes>
+A_OWNED_BYTES: total=<bytes> attention=<bytes> indexer=<bytes> dense=<bytes> norms=<bytes> embedding_head=<bytes> gates=<bytes> scales=<bytes>
+F_PER_RANK: f1=<bytes> f2=<bytes> f3=<bytes> f4=<bytes>
+AFD_LAYOUT: candidate=<...> f_bytes_vs_4x96gib=<fits|exceeds|unknown>
 UNIFORM_REF: tp1=<bytes> tp2=<bytes> tp4=<bytes> tp8=<bytes>
 NPU: free=<...> occupied=<...> per_rank_hbm=<...>
 EVIDENCE=<run_dir>/
@@ -137,5 +163,5 @@ EVIDENCE=<run_dir>/
 - 不把 uniform reference 当作实际运行预算；
 - 不因看到 NPU Name 就改构建目标，不因看到总文件大小就承诺 8 卡可运行。
 
-本轮完成后，蓝区才能把 `d9b86550a` 中的 scale/exclusion 修复发布为新 patch，并结合
-rank 静态预算决定是否进行原生 eager 加载。
+本轮完成后，蓝区才能把 `031c2722` 中的 scale/exclusion 修复发布为新 patch，并结合
+rank 及 A/F 角色静态预算决定是否进行原生 eager 或 AFD 加载。
