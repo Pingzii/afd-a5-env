@@ -158,3 +158,28 @@ EVIDENCE: <run_dir>/glm54_import_smoke.log
 - 不把旧 0.35 交付物或旧 T0 0.35 结果用于本路线。
 - 后续顺序：先补回移集成和可应用 patch，再在绿区跑原生 GLM eager 基线；
   然后才做 AFD 同步 eager 的 A/F 构造、加载和最小通信。
+
+## 7. 绿区执行结果（2026-12-26，125）
+
+- 结果：**PASS**，六阶段全部通过。
+  - `environment`：vLLM `0.34.0`、vLLM-Ascend `7dcdb690`、torch `2.10.0+cpu`、
+    torch-npu `2.10.0.post7`、`device_type=npu`；
+  - `imports` / `registration` / `config_map` / `registry_classes` /
+    `admission_helper`：全部 PASS；
+  - 结果行：`RESULT: task=glm54-034-import-smoke afd_sha=6eaff4c155204f67ac48168ba7f8074b1a02ec8c ascend_sha=3ba7e1cde5aacc9d4405b331be35e431495ee08b stage=all status=PASS`。
+- 现场：141.61.101.125（8 × Ascend950DT），容器 `glm54-t0-afd`
+  （镜像 `quay.nju.edu.cn/ascend/vllm-ascend:nightly-releases-v0.34.0-a5-openeuler`），
+  Python 3.12.13 / CANN 9.3.0.P257。
+- 实际加载路径：vLLM `/vllm-workspace/vllm/vllm/__init__.py`、vLLM-Ascend
+  `/vllm-workspace/vllm-ascend/vllm_ascend/__init__.py`、AFD
+  `/home/s00988495_e2ea/green/t0-baseline-7825a29/afd-plugin/afd_plugin/__init__.py`。
+- patch：SHA256 `10518127f01b4ab4cbb0e5c52cfa57ee97c5bd853d130ecbad3fc9331b80bf0c`，
+  65 文件、`+18297/-60`；`git apply --check`、`git apply`、`git apply --check -R` 均 OK。
+  **成功路径未回滚，patch 当前仍保持应用状态。**
+- 未执行：模型构造、checkpoint 加载、服务启动、设备 kernel、Graph、精度或性能；
+  该结果仅证明导入/注册层。
+- 证据（125 本地）：
+  `/home/s00988495_e2ea/green/glm54-034-import-smoke-20261226_1145/glm54_import_smoke.log`
+  及同目录 `preflight.log`、`patch_apply.log`、`postcheck.log`。
+- 下一步仍为：补齐 SFA/worker/KV 剩余集成，固定 checkpoint 架构/config/quant 摘要、
+  目标拓扑和资源预算，再跑原生 GLM eager prefill/decode 基线。
