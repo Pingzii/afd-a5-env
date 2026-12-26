@@ -85,11 +85,13 @@ wrapper，不是原生基线的前置条件。** 不要修改 checkpoint archite
 但实际采集到的目标 checkpoint 正是 `GlmLoopForConditionalGeneration`。对**AFD 模型
 验收**而言，缺口在 **A 侧 text-only wrapper**，不是再复制一个 F 模型类：
 `select_glm54_architecture()` 在 role=ffn 时已能把 ConditionalGeneration 选为
-`AFDGlm54SyncFFN`；仍需验证 nested config 和权重前缀。A 侧目前只有
+`AFDGlm54SyncFFN`；仍需验证 nested config 和权重前缀。A 侧原先只有
 `AFDGlmLoopForCausalLM -> AFDGlm54ForCausalLM`，对 ConditionalGeneration 且
 text-only A wrapper 不可用时直接抛出“text-only AFD wrapper ... is not
-implemented”。原生基线可继续使用原生 multimodal wrapper + 文本输入；AFD A/F 直接
-构造当前 checkpoint 会在 A 侧架构选择/注册阶段被拒绝。
+implemented”。蓝区已在 AFD `bf7947b0` 增加并注册
+`AFDGlm54TextOnlyConditionalGeneration`（从 nested text config 构造 A 角色、跳过视觉
+塔），配置/注册 host 测试通过；实际 nested config、权重前缀和 NPU 构造仍需绿区
+验证。原生基线仍可继续使用原生 multimodal wrapper + 文本输入。
 
 ## 3. SFA / worker / KV 必需差异审计
 
@@ -259,4 +261,6 @@ stage1 CAMP2P 的角色分工是 `routes_on_attention=False`：
 
 能力预算交接需在原生 stats 之外额外给出 F-owned / A-owned 字节归类；若 F-owned 总量
 已经超过 4 卡可用的静态 HBM，则 8 卡 AFD 在 CAMP2P A≥F 约束下直接不可行，需要更多
-总卡数或调整部署约束。
+总卡数或调整部署约束。A 侧 text-only wrapper 的 host 入口已加入 AFD `bf7947b0`；
+F 侧沿用 `AFDGlm54SyncFFN`，不复制第二套 F 模型，但其 nested config/权重前缀仍需
+与 A 侧一起在绿区验证。
