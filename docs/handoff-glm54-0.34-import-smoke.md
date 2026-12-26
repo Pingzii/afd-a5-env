@@ -10,6 +10,9 @@
 >   `glm54-main-2026-12-05` @ `9eb6c707d5c424593d47457dfd0add68556d8568`
 > - vLLM 运行基线：`62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`
 >
+> **实际运行身份：`7dcdb690` 基底 + 回移 patch（patch 源码 `3ba7e1cd`）**；
+> 不是以 `3ba7e1cd` 为基底。
+>
 > 本轮只做 **0.34 原生 GLM 模块导入、配置 hook、模型别名注册和准入 helper**
 > 的预检。patch 是原生 GLM 回移的**中间版本**，不证明原生 eager 数值正确，
 > 不构造模型、不加载 checkpoint、不启动服务、不运行设备 kernel。
@@ -161,6 +164,9 @@ EVIDENCE: <run_dir>/glm54_import_smoke.log
 
 ## 7. 绿区执行结果（2026-12-26，125）
 
+- **导入/注册预检里程碑已关闭。** 实际运行身份为 `7dcdb690` 基底 + 回移 patch
+  （patch 源码 `3ba7e1cde5aacc9d4405b331be35e431495ee08b`）。下方结果行中的
+  `ascend_sha=3ba7e1cd` 表示 patch 来源，不是运行基底；模型适配仍未完成。
 - 结果：**PASS**，六阶段全部通过。
   - `environment`：vLLM `0.34.0`、vLLM-Ascend `7dcdb690`、torch `2.10.0+cpu`、
     torch-npu `2.10.0.post7`、`device_type=npu`；
