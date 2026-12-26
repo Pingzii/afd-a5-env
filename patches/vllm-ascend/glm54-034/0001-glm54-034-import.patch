@@ -19213,7 +19213,7 @@ index ba56e844f..388c780ca 100644
 +if GLM54_MTP_TYPE not in get_args(speculative_config.MTPModelTypes):
 +    speculative_config.MTPModelTypes = Literal[(*get_args(speculative_config.MTPModelTypes), GLM54_MTP_TYPE)]
 diff --git a/vllm_ascend/worker/v2/attn_utils.py b/vllm_ascend/worker/v2/attn_utils.py
-index cd321d91d..447e55936 100644
+index cd321d91d..897f41705 100644
 --- a/vllm_ascend/worker/v2/attn_utils.py
 +++ b/vllm_ascend/worker/v2/attn_utils.py
 @@ -96,6 +96,7 @@ from vllm_ascend.distributed.kv_transfer.sparse_kv_offload.sparse_kv_offload_man
@@ -19224,7 +19224,20 @@ index cd321d91d..447e55936 100644
  from vllm_ascend.models.qwen4_exp.cache_config import (
      GDN,
      HIDDEN,
-@@ -669,7 +670,7 @@ def _get_attention_kv_cache_dims(
+@@ -224,7 +225,11 @@ def get_kv_cache_spec(vllm_config: VllmConfig) -> dict[str, KVCacheSpec]:
+             mamba_specs[layer_name] = spec
+             continue
+ 
+-        if isinstance(attn_module, MLAAttention) and vllm_config.attention_config.hisparse_config is not None:
++        if (
++            isinstance(attn_module, MLAAttention)
++            and not isinstance(spec, Glm54WindowCacheSpec)
++            and vllm_config.attention_config.hisparse_config is not None
++        ):
+             # Keep Core's row-packed source spec and actual index-group ownership.
+             source_layout: dict[str, Any] = {}
+             if getattr(attn_module.impl, "enable_sparse_sfa_c8", False):
+@@ -669,7 +674,7 @@ def _get_attention_kv_cache_dims(
      layer_name: str,
      kv_cache_spec: AttentionSpec,
  ) -> tuple[int, int]:
@@ -19233,7 +19246,7 @@ index cd321d91d..447e55936 100644
          attn_layers = get_layers_from_vllm_config(get_current_vllm_config(), AttentionLayerBase, [layer_name])
          attn_layer = attn_layers[layer_name]
          if not isinstance(attn_layer, MLAAttention):
-@@ -992,6 +993,12 @@ def _allocate_kv_cache(
+@@ -992,6 +997,12 @@ def _allocate_kv_cache(
              for name, parts in caches.items()
          }
      # init kv cache tensors
@@ -19246,7 +19259,7 @@ index cd321d91d..447e55936 100644
      kv_cache_raw_tensors: dict[str, Any] = {}
      # prefill disaggregation need the addr of cache tensor be aligned with 2M
      alignment = KV_CACHE_BUFFER_ALIGNMENT
-@@ -1994,7 +2001,11 @@ def _reshape_kv_cache_v2(
+@@ -1994,7 +2005,11 @@ def _reshape_kv_cache_v2(
                  kv_cache_spec.head_size,
                  (getattr(kv_cache_spec, "cache_dtype_str", None) or "auto") if kv_cache_spec.is_draft else cache_dtype,
              )
@@ -19259,7 +19272,7 @@ index cd321d91d..447e55936 100644
              if isinstance(kv_cache_spec, (AscendMLAAttentionSpec, MLAAttentionSpec)) and (
                  get_kv_cache_compression_ratio(kv_cache_spec) > 1
              ):
-@@ -2014,7 +2025,7 @@ def _reshape_kv_cache_v2(
+@@ -2014,7 +2029,7 @@ def _reshape_kv_cache_v2(
                  cache = torch.as_strided(typed_slot, size=shape, stride=tuple(strides))
                  kv_caches[layer_name] = (cache,)
                  continue
@@ -19268,7 +19281,7 @@ index cd321d91d..447e55936 100644
                  num_blocks_, block_size_, num_kv_heads, _ = kv_cache_shape
                  k_dim, v_dim = _get_attention_kv_cache_dims(layer_name, kv_cache_spec)
                  k_shape = (num_blocks_, block_size_, num_kv_heads, k_dim)
-@@ -2055,7 +2066,7 @@ def _reshape_kv_cache_v2(
+@@ -2055,7 +2070,7 @@ def _reshape_kv_cache_v2(
              else:
                  if k_dtype != v_dtype:
                      raise ValueError("Combined hybrid K/V cache requires matching K/V dtypes.")
